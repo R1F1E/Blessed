@@ -1,0 +1,112 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1440" height="300" viewBox="0 0 1440 300" role="img" aria-labelledby="title desc">
+  <title id="title">Blessed — WORM and SHEEP</title>
+  <desc id="desc">The two guitar processors respond to the same test signal. WORM is set to 65% drive and SHEEP to 80% nylon. Each trace is normalized to its own peak.</desc>
+  <defs>
+    <!-- The outlines and offset cut follow wordMark() in Source/Editor.cpp. -->
+    <path id="e" d="M0 0H30V7H9V11H25V17H9V21H30V28H0Z"/>
+    <path id="s" d="M5 0H30V7H9V11H25L30 16V23L25 28H0V21H21V17H5L0 12V5Z"/>
+    <g id="word" fill-rule="evenodd">
+      <path d="M0 0H25L30 5V11L27 14L30 17V23L25 28H0Z M8 6H21V11H8Z M8 17H21V22H8Z"/>
+      <path d="M33 0H42V21H63V28H33Z"/>
+      <use xlink:href="#e" x="66"/>
+      <use xlink:href="#s" x="99"/>
+      <use xlink:href="#s" x="132"/>
+      <use xlink:href="#e" x="165"/>
+      <path d="M198 0H221L228 7V21L221 28H198Z M207 7H216L219 10V18L216 21H207Z"/>
+    </g>
+    <clipPath id="top"><rect width="228" height="18.5"/></clipPath>
+    <clipPath id="bottom"><rect y="19.5" width="228" height="8.5"/></clipPath>
+  </defs>
+
+  <rect width="1440" height="300" fill="#0a0b0e"/>
+  <g fill="#edeff0">
+    <g font-family="Arial, Helvetica, sans-serif" font-size="21" font-weight="700" letter-spacing="3">
+      <text x="56" y="55">BORDERLINE PERSONALITY</text>
+      <text x="752" y="55" text-anchor="end" fill="#bec2c8">GUITAR PROCESSOR</text>
+    </g>
+    <g transform="translate(64 94) scale(3.02 3.8)">
+      <use xlink:href="#word" clip-path="url(#top)"/>
+      <use xlink:href="#word" x="-3" clip-path="url(#bottom)"/>
+    </g>
+    <g font-family="Consolas, 'Courier New', monospace" font-size="22" letter-spacing="1.5" font-weight="bold">
+      <text x="56" y="265">WINDOWS x64</text>
+      <path d="M232 258H457" stroke="#555a65" stroke-width="2"/>
+      <text x="752" y="265" text-anchor="end">VST3 / STANDALONE</text>
+    </g>
+  </g>
+
+  <!-- Blessed 1.5.4, 48 kHz, 64 frames. Two cycles of a 200 Hz test tone
+       with harmonics 2, 4 and 7. Reverb off. Each trace starts at a rising zero crossing. -->
+  <g transform="translate(808 0)" fill="#0a0b0e">
+    <rect width="316" height="300" fill="#ff3345"/>
+    <text x="29" y="57" font-family="Arial, Helvetica, sans-serif" font-weight="900" font-size="36" letter-spacing="1">WORM</text>
+    <path d="M266 45h20m-10-10v20" stroke="#0a0b0e" stroke-width="3"/>
+    <g transform="translate(30 152)" stroke="#0a0b0e" fill="none">
+      <path d="M0 0H256 M128 -66V66" stroke-width="1.5" opacity=".35" stroke-dasharray="4 5"/>
+      <path d="M0 -8V8 M64 -5V5 M128 -8V8 M192 -5V5 M256 -8V8" stroke-width="2"/>
+      <polyline stroke-width="5.2" stroke-linecap="square" stroke-linejoin="round"
+        points="
+          0.0,11.2 1.6,-28.9 3.2,-34.9 4.8,-12.7 6.4,-8.5 8.0,-8.4 9.6,0.7 11.2,-2.8
+          12.8,-3.3 14.4,-1.3 16.0,1.6 17.6,4.2 19.2,5.4 20.8,3.5 22.4,0.2 24.0,2.0
+          25.6,6.2 27.2,-1.3 28.8,23.0 30.4,61.1 32.0,57.3 33.6,34.7 35.2,22.1 36.8,15.3
+          38.4,25.3 40.0,7.0 41.6,-25.9 43.2,-10.3 44.8,-7.7 46.4,0.1 48.0,39.8 49.6,49.3
+          51.2,26.7 52.8,22.9 54.4,17.8 56.0,6.9 57.6,10.3 59.2,9.1 60.8,9.1 62.4,10.8
+          64.0,7.4 65.6,0.7 67.2,-3.7 68.8,-4.0 70.4,-3.5 72.0,11.6 73.6,-6.6 75.2,-47.3
+          76.8,-53.9 78.4,-35.6 80.0,-24.5 81.6,-30.7 83.2,-25.1 84.8,5.2 86.4,29.7 88.0,16.4
+          89.6,-0.9 91.2,-6.5 92.8,-23.0 94.4,-6.2 96.0,1.3 97.6,-33.0 99.2,-49.2 100.8,-26.9
+          102.4,-17.5 104.0,-34.6 105.6,-7.2 107.2,25.2 108.8,34.4 110.4,19.8 112.0,-16.8 113.6,-49.9
+          115.2,-43.9 116.8,-15.6 118.4,-23.2 120.0,-12.0 121.6,27.1 123.2,44.1 124.8,19.1 126.4,21.2
+          128.0,11.2 129.6,-28.9 131.2,-34.9 132.8,-12.7 134.4,-8.5 136.0,-8.4 137.6,0.7 139.2,-2.8
+          140.8,-3.3 142.4,-1.3 144.0,1.6 145.6,4.2 147.2,5.4 148.8,3.5 150.4,0.2 152.0,2.0
+          153.6,6.2 155.2,-1.3 156.8,23.0 158.4,61.1 160.0,57.3 161.6,34.7 163.2,22.1 164.8,15.3
+          166.4,25.3 168.0,7.0 169.6,-25.9 171.2,-10.3 172.8,-7.7 174.4,0.1 176.0,39.8 177.6,49.3
+          179.2,26.7 180.8,22.9 182.4,17.8 184.0,6.9 185.6,10.3 187.2,9.1 188.8,9.1 190.4,10.8
+          192.0,7.4 193.6,0.7 195.2,-3.7 196.8,-4.0 198.4,-3.5 200.0,11.6 201.6,-6.6 203.2,-47.3
+          204.8,-53.9 206.4,-35.6 208.0,-24.5 209.6,-30.7 211.2,-25.1 212.8,5.2 214.4,29.7 216.0,16.4
+          217.6,-0.9 219.2,-6.5 220.8,-23.0 222.4,-6.2 224.0,1.3 225.6,-33.0 227.2,-49.2 228.8,-26.9
+          230.4,-17.5 232.0,-34.6 233.6,-7.2 235.2,25.2 236.8,34.4 238.4,19.8 240.0,-16.8 241.6,-49.9
+          243.2,-43.9 244.8,-15.6 246.4,-23.2 248.0,-12.0 249.6,27.1 251.2,44.1 252.8,19.1 254.4,21.2
+          256.0,11.2"/>
+    </g>
+    <g font-family="Consolas, 'Courier New', monospace" font-size="23" font-weight="bold" letter-spacing="1">
+      <text x="30" y="265">DRIVE</text>
+      <text x="286" y="265" text-anchor="end">65%</text>
+    </g>
+  </g>
+  <g transform="translate(1124 0)" fill="#ffffff">
+    <rect width="316" height="300" fill="#254bfa"/>
+    <text x="29" y="57" font-family="Arial, Helvetica, sans-serif" font-weight="900" font-size="36" letter-spacing="1">SHEEP</text>
+    <path d="M266 45h20m-10-10v20" stroke="#ffffff" stroke-width="3"/>
+    <g transform="translate(30 152)" stroke="#ffffff" fill="none">
+      <path d="M0 0H256 M128 -66V66" stroke-width="1.5" opacity=".35" stroke-dasharray="4 5"/>
+      <path d="M0 -8V8 M64 -5V5 M128 -8V8 M192 -5V5 M256 -8V8" stroke-width="2"/>
+      <polyline stroke-width="5.2" stroke-linecap="square" stroke-linejoin="round"
+        points="
+          0.0,1.0 1.6,-3.5 3.2,-7.4 4.8,-11.1 6.4,-15.0 8.0,-19.5 9.6,-24.7 11.2,-30.2
+          12.8,-35.8 14.4,-40.9 16.0,-45.3 17.6,-48.5 19.2,-50.8 20.8,-52.3 22.4,-53.4 24.0,-54.5
+          25.6,-56.1 27.2,-58.1 28.8,-60.5 30.4,-62.7 32.0,-64.4 33.6,-65.0 35.2,-64.2 36.8,-61.9
+          38.4,-58.4 40.0,-54.0 41.6,-49.5 43.2,-45.3 44.8,-41.7 46.4,-38.9 48.0,-36.8 49.6,-34.8
+          51.2,-32.7 52.8,-30.1 54.4,-26.6 56.0,-22.5 57.6,-17.9 59.2,-13.2 60.8,-8.8 62.4,-5.1
+          64.0,-2.2 65.6,0.2 67.2,2.3 68.8,4.8 70.4,7.9 72.0,12.0 73.6,17.1 75.2,22.8
+          76.8,28.6 78.4,34.1 80.0,38.6 81.6,42.0 83.2,44.1 84.8,45.4 86.4,46.1 88.0,46.8
+          89.6,48.0 91.2,49.8 92.8,52.1 94.4,54.8 96.0,57.3 97.6,59.3 99.2,60.2 100.8,60.2
+          102.4,59.2 104.0,57.6 105.6,55.9 107.2,54.3 108.8,53.2 110.4,52.4 112.0,51.6 113.6,50.5
+          115.2,48.4 116.8,45.0 118.4,40.3 120.0,34.2 121.6,27.2 123.2,19.8 124.8,12.8 126.4,6.4
+          128.0,1.0 129.6,-3.5 131.2,-7.4 132.8,-11.1 134.4,-15.0 136.0,-19.5 137.6,-24.7 139.2,-30.2
+          140.8,-35.8 142.4,-40.9 144.0,-45.3 145.6,-48.5 147.2,-50.8 148.8,-52.3 150.4,-53.4 152.0,-54.5
+          153.6,-56.1 155.2,-58.1 156.8,-60.5 158.4,-62.7 160.0,-64.4 161.6,-65.0 163.2,-64.2 164.8,-61.9
+          166.4,-58.4 168.0,-54.0 169.6,-49.5 171.2,-45.3 172.8,-41.7 174.4,-38.9 176.0,-36.8 177.6,-34.8
+          179.2,-32.7 180.8,-30.1 182.4,-26.6 184.0,-22.5 185.6,-17.9 187.2,-13.2 188.8,-8.8 190.4,-5.1
+          192.0,-2.2 193.6,0.2 195.2,2.3 196.8,4.8 198.4,7.9 200.0,12.0 201.6,17.1 203.2,22.8
+          204.8,28.6 206.4,34.1 208.0,38.6 209.6,42.0 211.2,44.1 212.8,45.4 214.4,46.1 216.0,46.8
+          217.6,48.0 219.2,49.8 220.8,52.1 222.4,54.8 224.0,57.3 225.6,59.3 227.2,60.2 228.8,60.2
+          230.4,59.2 232.0,57.6 233.6,55.9 235.2,54.3 236.8,53.2 238.4,52.4 240.0,51.6 241.6,50.5
+          243.2,48.4 244.8,45.0 246.4,40.3 248.0,34.2 249.6,27.2 251.2,19.8 252.8,12.8 254.4,6.4
+          256.0,1.0"/>
+    </g>
+    <g font-family="Consolas, 'Courier New', monospace" font-size="23" font-weight="bold" letter-spacing="1">
+      <text x="30" y="265">NYLON</text>
+      <text x="286" y="265" text-anchor="end">80%</text>
+    </g>
+  </g>
+</svg>

@@ -1,0 +1,69 @@
+![Blessed — WORM high-gain amp and SHEEP nylon-string model for Windows x64, VST3 and standalone](docs/blessed.svg)
+
+<p align="center">
+  <a href="https://github.com/R1F1E/Blessed/releases/download/v1.5.4/Blessed-1.5.4-Win64.zip"><strong>Download for Windows</strong></a> &nbsp;·&nbsp;
+  <a href="https://github.com/R1F1E/Blessed/releases/tag/v1.5.4">v1.5.4 release notes</a> &nbsp;·&nbsp;
+  <a href="Presets/">Presets</a> &nbsp;·&nbsp;
+  <a href="#build-and-test">Build and test</a> &nbsp;·&nbsp;
+  <a href="README.md">简体中文</a>
+</p>
+
+**Blessed** is a guitar processor by Borderline Personality. Take a single electric guitar DI from tight, high-gain palm mutes in **WORM** to the softer attack and body resonance of nylon strings in **SHEEP**. Each mode remembers its settings. Blessed crossfades between them over approximately 22 ms.
+
+<table>
+  <tr>
+    <th align="left" width="50%">WORM · High-gain amp</th>
+    <th align="left" width="50%">SHEEP · Nylon strings</th>
+  </tr>
+  <tr>
+    <td><a href="docs/WORM.png"><img src="docs/WORM.png" alt="WORM with DRIVE at 65% and the live spectrum visible"></a></td>
+    <td><a href="docs/SHEEP.png"><img src="docs/SHEEP.png" alt="SHEEP with NYLON at 80% and the EQ response visible"></a></td>
+  </tr>
+  <tr>
+    <td valign="top"><strong>DRIVE</strong> sets preamp saturation. LOW, MID and HIGH interact in the tone stack. PRESENCE responds to your picking dynamics. Load a cabinet IR or match the tonal balance of a recorded guitar.</td>
+    <td valign="top"><strong>NYLON</strong> blends your pickup with the string model. BODY shapes the resonance, SOFTEN rounds off the attack and BLEND adds the bridge signal. Finish with compression, chorus and reverb.</td>
+  </tr>
+</table>
+
+## Quick start
+
+Extract `Blessed-1.5.4-Win64.zip` and choose how you want to play.
+
+- **Standalone** — Run `Blessed.exe`. Open **Options → Audio/MIDI Settings**, select your ASIO device and enable your inputs and outputs. Select the guitar input at the bottom left. Blessed recalls your device and routing on the next launch.
+- **VST3** — Copy the entire `Blessed.vst3` folder from `VST3` to `%LOCALAPPDATA%\Programs\Common\VST3`. Rescan plug-ins in your DAW, insert **Blessed** on the guitar track and enable input monitoring.
+
+Drag a preset from `Presets` onto the panel. Click **AUTO GAIN** and play your loudest passage for three seconds. Blessed adjusts input gain for a peak of −12 dBFS. For a wider sound from one guitar, enable stereo output and turn on **DOUBLE**. Start at 12 ms, then try 6 ms for a tighter feel or 24 ms for more separation.
+
+## Compare sounds on one take
+
+Loop a dry recording with both palm mutes and open chords. Select **A** and load the first preset, then select **B** and load the second. Use **OUT** to match their perceived loudness before switching between **A** and **B**.
+
+| Listen for | A | B |
+| :--- | :--- | :--- |
+| Pick attack and the weight of palm mutes | SPLIT - Rhythm | SPLIT - Crush |
+| Chorus width and the decay of the room | Sheep - Bloom | Sheep - Halo |
+| The same chord through the amp and the nylon model | Dark Match | Sheep - Bare |
+
+On **Sheep - Bare**, drag the scale below **NYLON** from 0% (pickup) through 50% (equal blend) to 100% (model). On **SPLIT - Rhythm**, use the scale below **DRIVE** to change saturation. Hold **Shift** for finer adjustments.
+
+**SPECTRUM** follows the audio output. **EQ** shows the tone response even when you stop playing. In WORM, **MATCH EQ** isolates the correction for the reference guitar or the DI profile.
+
+Save the DAW session to keep both A and B. **SAVE** writes the active slot to a `.blessed` preset, including the WORM and SHEEP settings in that slot.
+
+## Build and test
+
+Blessed uses **C++17** and **JUCE 8.0.8**. Install Visual Studio 2022 with the *Desktop development with C++* workload, the Windows SDK, Git and CMake 3.22 or later. CMake fetches JUCE on the first build. For ASIO support, place the ASIO SDK 2.3.4 at `ThirdParty/ASIOSDK` before configuring.
+
+```powershell
+git clone https://github.com/R1F1E/Blessed.git
+cd Blessed
+.\build.ps1 -AmpOnly -Test
+```
+
+The script runs the processor tests and produces `Release/Blessed.exe`. The installable plug-in bundle is at `build/FjordAmp_artefacts/Release/VST3/Blessed.vst3`.
+
+Blessed exposes **65 host parameters**. Both modes report **371 samples (7.73 ms)** of processing latency at 48 kHz. Hardware and driver buffers add to monitoring latency.
+
+Version 1.5.4 passed **pluginval at strictness level 10**. All 926 VST3 comparisons against version 1.5.3 produced sample-identical output across seven sample rates.
+
+[User guide in Chinese](docs/guide.md) · [Benchmarks and engineering notes in Chinese](docs/development.md) · [Source](Source/) · [Processor tests](Tests/ProcessorTest.cpp)
