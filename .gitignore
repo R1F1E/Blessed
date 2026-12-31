@@ -1,0 +1,49 @@
+# Local builds, dependencies and release bundles
+/.work/
+/build*/
+/out/
+/output/
+/Release/
+/tmp/
+/ThirdParty/JUCE/
+/ThirdParty/ASIOSDK/
+/CMakeUserPresets.json
+CMakeCache.txt
+CMakeFiles/
+*.exe
+*.dll
+*.vst3
+*.pdb
+*.obj
+*.lib
+*.zip
+!/Source/WormArt.zip
+
+# Local recordings, audition material and exported reports
+/试听/
+/Fjord Amp *.pdf
+*.wav
+*.flac
+*.mp3
+*.aif
+*.aiff
+*.raw
+
+# Machine-specific settings and temporary files
+.vs/
+.idea/
+.vscode/
+*.user
+*.suo
+*.settings
+*.log
+__pycache__/
+*.py[cod]
+.venv/
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+Thumbs.db
+.DS_Store
