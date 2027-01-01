@@ -1,4 +1,5 @@
 #include "Amp.h"
+#include "PitchBoundTest.h"
 #include "AudioMemory.h"
 #include "Spectrum.h"
 #include <chrono>
@@ -2531,6 +2532,7 @@ int main (int argc, char** argv)
         checkLocalPresets (*plugin);
         checkLatency (*plugin);
         checkSampleRateLevels (*plugin);
+        fjord::PitchBoundTest::run();
         checkPitch (*plugin);
         checkLiveControls (*plugin);
         checkReactivation (*plugin);
