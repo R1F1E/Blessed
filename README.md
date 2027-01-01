@@ -10,7 +10,7 @@
   <a href="docs/development.md#编译"><strong>从源码构建</strong></a> &nbsp;·&nbsp;
   <a href="CHANGELOG.md">更新记录</a> &nbsp;·&nbsp;
   <a href="docs/guide.md">使用手册</a> &nbsp;·&nbsp;
-  <a href="ROADMAP.md">开发看板</a> &nbsp;·&nbsp;
+  <a href="https://github.com/users/R1F1E/projects/1">开发看板</a> &nbsp;·&nbsp;
   <a href="README.en.md">English</a>
 </p>
 
@@ -85,7 +85,7 @@ v1.5.4 通过了 **pluginval 严格度 10** 验证。与 v1.5.3 的 926 组 VST3
 
 反馈爆音、延迟或预设恢复问题时，请附上版本、宿主或独立版、采样率、缓冲大小和最短复现步骤。能用内置预设复现的话，写出预设名就好。
 
-[社区问答](https://github.com/R1F1E/Blessed/discussions/categories/q-a) · [分享预设](https://github.com/R1F1E/Blessed/discussions/categories/show-and-tell) · [参与讨论](https://github.com/R1F1E/Blessed/discussions/categories/ideas) · [行为准则](CODE_OF_CONDUCT.md) · [第三方声明](THIRD_PARTY_NOTICES.md)
+[社区问答](https://github.com/R1F1E/Blessed/discussions/categories/q-a) · [分享预设](https://github.com/R1F1E/Blessed/discussions/categories/show-and-tell) · [路线图](ROADMAP.md) · [参与讨论](https://github.com/R1F1E/Blessed/discussions/categories/ideas) · [行为准则](CODE_OF_CONDUCT.md) · [第三方声明](THIRD_PARTY_NOTICES.md)
 
 ## 开源许可
 

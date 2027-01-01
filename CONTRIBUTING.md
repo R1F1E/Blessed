@@ -51,8 +51,9 @@ git push -u origin docs/input-routing
 Windows 运行 `.\build.ps1 -AmpOnly -Test`。在 macOS 上可复现 CI 的 Release 构建。
 
 ```sh
-cmake -S . -B build-ci -DCMAKE_BUILD_TYPE=Release -DFJORD_BUILD_LINK=OFF -DFJORD_TESTS=ON
+cmake -S . -B build-ci -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DFJORD_BUILD_LINK=OFF -DFJORD_TESTS=ON
 cmake --build build-ci --parallel 3
+lipo -archs build-ci/FjordTests
 ctest --test-dir build-ci --no-tests=error --output-on-failure
 ```
 

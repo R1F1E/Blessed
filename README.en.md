@@ -96,7 +96,7 @@ Version 1.5.4 passed **pluginval at strictness level 10**. All 926 VST3 comparis
 
 For audio glitches, latency or recall issues, include the version, host or standalone app, sample rate, buffer size and shortest steps to reproduce. A factory preset name helps us try the same sound.
 
-[Ask a question](https://github.com/R1F1E/Blessed/discussions/categories/q-a) · [Share presets](https://github.com/R1F1E/Blessed/discussions/categories/show-and-tell) · [Roadmap](ROADMAP.md) · [Code of conduct](CODE_OF_CONDUCT.md#english) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+[Ask a question](https://github.com/R1F1E/Blessed/discussions/categories/q-a) · [Share presets](https://github.com/R1F1E/Blessed/discussions/categories/show-and-tell) · [Project board](https://github.com/users/R1F1E/projects/1) · [Roadmap](ROADMAP.md) · [Code of conduct](CODE_OF_CONDUCT.md#english) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
 ## License
 

@@ -1,6 +1,6 @@
 # Blessed · 开发看板 / Roadmap
 
-[当前里程碑 / Milestones](https://github.com/R1F1E/Blessed/milestones) · [讨论想法 / Ideas](https://github.com/R1F1E/Blessed/discussions/categories/ideas) · [已完成 / Changelog](CHANGELOG.md)
+[实时看板 / Project board](https://github.com/users/R1F1E/projects/1) · [当前里程碑 / Milestones](https://github.com/R1F1E/Blessed/milestones) · [讨论想法 / Ideas](https://github.com/R1F1E/Blessed/discussions/categories/ideas) · [已完成 / Changelog](CHANGELOG.md)
 
 ## [v1.5.6](https://github.com/R1F1E/Blessed/milestone/1)
 
