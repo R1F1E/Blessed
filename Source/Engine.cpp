@@ -1149,7 +1149,6 @@ void Engine::render (Samples& io, const Settings& v, bool hostBypass, bool singl
         inputAdjustment.measure (io, rate, channelCount == 2 && v[stereo] < .5f);
     const bool wantSheep = v[voiceMode] >= .5f;
     selectTiming (mode);
-    // Leave the original signal path intact until this insert opts in.
     // Keep the shared history warm across fallback and the return fade.
     if (! monitoring && mode != Timing::standard)
     {
@@ -1452,11 +1451,6 @@ void Engine::processWorm (int count, const Settings& v)
                 if (diDepth < 1.f) x = mix (directDI, x, diDepth);
             }
             clean.setSample (ch, i, x);
-            if (! monitoring)
-            {
-                const float full = delaySample (x, voice.lookAhead, voice.readIndex);
-                if (! preview) x = full;
-            }
             x = voice.shape.tick (x);
             // Reuse the amp bypass scratch space until the pitch stage reads it.
             if (monitoring || preview) ampDry.setSample (ch, i, x);
@@ -1488,14 +1482,15 @@ void Engine::processWorm (int count, const Settings& v)
             };
             const bool onset = voice.trigger.tick (octave[i], pitchRatio != 1 || useOctave);
             const float alignedInput = withDirt (x[i]);
-            float shaped = alignedInput, early = 0;
+            // Keep both taps on the same shaped timeline even before the
+            // first opt-in. Switching must not move a delay across the
+            // shaper or feed a falling head the old standard return.
+            const float early = monitoring && ! voice.lookAhead.empty()
+                              ? readEarlier (voice.lookAhead, voice.readIndex, liveAdvance) : alignedInput;
+            float shaped = delaySample (alignedInput, voice.lookAhead, voice.readIndex);
             auto* shifter = &voice.pitch;
             if (monitoring)
             {
-                // Delay after shaping so the live and shifted voices can
-                // crossfade without running the shaper or Low Dirt twice.
-                early = voice.lookAhead.empty() ? shaped : readEarlier (voice.lookAhead, voice.readIndex, liveAdvance);
-                shaped = delaySample (shaped, voice.lookAhead, voice.readIndex);
                 const float ahead = withDirt (ampDry.getSample (ch, i));
                 if (preview)
                 {
@@ -1507,8 +1502,6 @@ void Engine::processWorm (int count, const Settings& v)
             }
             else
             {
-                // Record continuously so a previous upshift cannot replay
-                // stale audio. Priming does not run a second splice search.
                 voice.livePitch.prime (alignedInput);
                 if (preview) shaped = withDirt (ampDry.getSample (ch, i));
             }
