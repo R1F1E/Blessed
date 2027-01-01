@@ -12,12 +12,27 @@
 
 ## 安装与录音
 
+### macOS
+
+打开 [Mac 快速入门](macOS.html) 查看安装步骤。独立版通过 CoreAudio 接收吉他信号。Logic Pro 和 GarageBand 使用 Audio Unit，支持 VST3 的宿主可直接加载 Blessed.vst3。
+
+### Windows
+
 解压 `Blessed-1.5.4-Win64.zip`。独立版适合直接接琴练习，VST3 版可以在宿主里保留吉他干声（DI），随时更换音色。
 
 ### 独立版
 
 1. 运行 `Blessed.exe`。从左下角输入菜单或左上角 **Options** 打开 **Audio/MIDI Settings**，选择驱动、声卡、输入输出通道、采样率和缓冲大小。以 Zen Quadro Synergy Core 为例，可以从 ASIO、48 kHz、64 帧开始。若窗口显示输入静音，取消 **Mute audio input**。
 2. 左下角输入菜单显示声卡的物理通道号。例如，启用了第 3、4 口，吉他插在第 4 口，就选 `Input 4 | Mono`。单路吉他默认居中。要听立体声效果，请启用两个输出通道。
+
+### 低延迟监听
+
+在 48 kHz 下，开启 **Low Latency** 后，WORM 常规演奏和 SHEEP 的处理延迟从 371 点（7.73 ms）降到 59 点（1.23 ms）。切换预设或 A/B 不会改变开关状态。
+
+- **独立版**　从 1.5.5 起默认开启。左下角输入菜单可以切换，本机保存选择。
+- **AU / VST3**　从 1.5.6 起可在插件底栏开启。新实例和旧工程默认关闭，每个实例的选择随工程保存。建议停止播放后切换，给宿主留出重新计算延迟补偿的时间。混音或使用移调自动化时，建议关闭以保持固定补偿。
+
+WORM 启用 PITCH 且 WHAMMY 偏离 0 或 THICKEN 大于 0 时，自动恢复 371 个采样点（7.73 ms）的基础延迟。实际移调起音还取决于输入和音程。将两者归零或关闭 PITCH 即可恢复低延迟。底栏显示当前处理延迟，不含声卡和驱动。
 
 ### VST3 与 Cubase
 
@@ -29,15 +44,15 @@
 
 将预设拖入面板后，点击 **AUTO GAIN**，用演奏时最大的力度扫弦和闷音 3 秒。目标峰值为 −12 dBFS。若底部亮起 **DI PEAK**，调低声卡输入增益后再测一次。点击 **TUNER** 调弦。
 
-左上角切换 **WORM** 和 **SHEEP**。两个模式各自保留主刻度、音色、DOUBLE 和模块参数，共用输入、输出、总电源和调音器。切换采用约 22 ms 的交叉淡化。重新启用高增益箱头时，先填充它的前瞻缓冲区。48 kHz 下两个模式向宿主报告相同的 371 个采样点延迟。
+左上角切换 **WORM** 和 **SHEEP**。两个模式各自保留主刻度、音色、DOUBLE 和模块参数，共用输入、输出、总电源和调音器。切换采用约 22 ms 的交叉淡化。重新启用高增益箱头时，先填充它的前瞻缓冲区。标准模式下两个音色向宿主报告相同的延迟（48 kHz 下为 371 点）。
 
 点模块文字切换页面，点左侧方块开关处理。把鼠标放在控件上可在底栏看到相关的生效条件。
 
 ## 设备记忆
 
-Blessed 首次运行会从已有的 WORM 设置中读取音频设备、输入口和监听静音状态。声卡打开成功后，把实际驱动、设备名称、采样率、缓冲帧数和输入输出通道写入 `%APPDATA%\Blessed\Blessed.settings`。面板输入口与监听静音也会自动保存。下次启动直接恢复。已经开着 Blessed 时，再次双击会回到当前窗口。
+Blessed 首次运行会从已有的 WORM 设置中读取音频设备、输入口和监听静音状态。声卡打开成功后，把实际驱动、设备名称、采样率、缓冲帧数和输入输出通道写入设置文件。macOS 的路径为 `~/Library/Application Support/Blessed.settings`，Windows 为 `%APPDATA%\Blessed\Blessed.settings`。面板输入口与监听静音也会自动保存。下次启动直接恢复。已经开着 Blessed 时，再次双击会回到当前窗口。
 
-如果上次的声卡被占用或断开，Blessed 会保留上次可用的设置，并暂时静音。重新接好设备后，在左下角选 **Retry saved device**。也可以打开 **Audio / MIDI Settings** 选择其他声卡。预设和 A/B 音色切换都沿用当前输入口。VST3 的音频设备由宿主管理。
+如果上次的声卡被占用或断开，Blessed 会保留上次可用的设置，并暂时静音。重新接好设备后，在左下角选 **Retry saved device**。也可以打开 **Audio / MIDI Settings** 选择其他声卡。预设和 A/B 音色切换都沿用当前输入口。AU 和 VST3 的音频设备由宿主管理。
 
 ## WORM
 
@@ -59,7 +74,7 @@ Blessed 首次运行会从已有的 WORM 设置中读取音频设备、输入口
 ### 整形与移调
 
 - **SHAPE** 的 GATE 控制停顿，CHUG 收紧拨弦时的低频，FREQ 决定收紧范围。CHUG 为零时分频停止工作。LOW DIRT 混入低频失真。
-- **PITCH** 的 WHAMMY 改变主音高，THICKEN 混入低八度。这个页面的 HI CUT 只处理低八度。打开 AMP 和 PARALLEL 可让低八度单走箱头。CLEANSE 在 WHAMMY 移调时移除低八度和 LOW DIRT。FAST 把移调搜索范围从 80 ms 缩至 32 ms，48 kHz 下宿主延迟为 371 个样本。
+- **PITCH** 的 WHAMMY 改变主音高，THICKEN 混入低八度。这个页面的 HI CUT 只处理低八度。打开 AMP 和 PARALLEL 可让低八度单走箱头。CLEANSE 在 WHAMMY 移调时移除低八度和 LOW DIRT。FAST 把移调搜索范围从 80 ms 缩至 32 ms，实际移调时，48 kHz 下的基础延迟为 371 个样本。
 
 观察 LOW DIRT 时，打开 SHAPE，循环同一段闷音，比较 0% 和 25% 时前排曲线在 50–130 Hz 附近的高度。LO CUT 会影响这里的能量。启用 CLEANSE 且 WHAMMY 正在移调时，LOW DIRT 会暂停混入。
 
@@ -138,11 +153,11 @@ EQ 通常显示 ±12 dB，MATCH EQ 从 ±6 dB 起。音调或匹配校正幅度�
 
 除了 DRIVE 和 NYLON 的水平刻度，其余连续参数可用滚轮或方向键逐档调整，右击键入，双击复位。TONE 每档 0.1，按住 Shift 拖动时动作更慢。输入输出增益每档 0.5 dB，微调 0.1 dB。WHAMMY 每档 1 半音，微调 0.1 半音。频率可按 1 Hz 微调。
 
-IN 和 OUT 上排是保持的采样峰值（dBFS），到达 0 dBFS 时亮红。点击对应的表条或峰值数字清除记录，下排是增益。底栏显示当前采样率及插件向宿主报告的延迟。COPY 按钮标明将被覆盖的目标。
+IN 和 OUT 上排是保持的采样峰值（dBFS），到达 0 dBFS 时亮红。点击对应的表条或峰值数字清除记录，下排是增益。底栏显示采样率和处理延迟。独立版跟随当前监听模式，插件版显示宿主补偿值。COPY 按钮标明将被覆盖的目标。
 
 ## 预设与对比
 
-把 [Presets](../Presets/) 中的文件拖到面板上即可载入。要在预设菜单中直接选用，可以将这六个文件放进系统“文档”目录下的 `Blessed/Presets`。
+把 [Presets](../Presets/) 中的文件拖到面板上即可载入。macOS 安装出厂库后，点预设名即可从 **Blessed / WORM** 或 **Blessed / SHEEP** 选音色。三个版本将个人预设统一保存在 `~/Library/Audio/Presets/Borderline Personality/Blessed`。Windows 用户可将这六个文件放进系统“文档”目录下的 `Blessed/Presets`。
 
 | 预设 | 试听重点 |
 | :--- | :--- |

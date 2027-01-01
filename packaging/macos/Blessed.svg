@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>Blessed</title>
+  <defs>
+    <linearGradient id="plate" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0" stop-color="#252630"/>
+      <stop offset="1" stop-color="#090a0e"/>
+    </linearGradient>
+  </defs>
+  <rect x="96" y="100" width="832" height="832" rx="186" fill="#000000" opacity=".16"/>
+  <rect x="96" y="92" width="832" height="832" rx="186" fill="url(#plate)"/>
+  <path fill="#ff3345" d="M251 248H694L784 338V439L729 494H251ZM401 356V420H614V356Z" fill-rule="evenodd"/>
+  <path fill="#375bff" d="M235 532H713L768 587V688L678 778H235ZM385 606V670H598V606Z" fill-rule="evenodd"/>
+  <path fill="#edeff0" d="M185 498H465V528H185ZM557 498H839V528H557Z"/>
+  <path fill="#e3ff48" d="M478 498H544L511 538Z"/>
+</svg>

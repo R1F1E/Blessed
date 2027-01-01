@@ -1,11 +1,29 @@
 #include "AmpConvolution.h"
 #include "WormSIMD.h"
+#if JUCE_MAC
+ #include <Accelerate/Accelerate.h>
+#endif
 #if JUCE_INTEL && JUCE_64BIT
  #include <emmintrin.h>
 #endif
 
 namespace fjord
 {
+#if JUCE_MAC
+struct AmpConvolution::MacFFT
+{
+    FFTSetup plan = vDSP_create_fftsetup (order, kFFTRadix2);
+    ~MacFFT() { if (plan != nullptr) vDSP_destroy_fftsetup (plan); }
+};
+
+AmpConvolution::AmpConvolution() : fft (std::make_unique<MacFFT>())
+{
+    if (fft->plan == nullptr) throw std::bad_alloc();
+}
+
+AmpConvolution::~AmpConvolution() = default;
+#endif
+
 #if BLESSED_AVX2
 __declspec(noinline) static void accumulateWide (float* re, float* im, const float* inputRe, const float* inputIm,
                                                 const float* filterRe, const float* filterIm, size_t bins) noexcept
@@ -58,6 +76,19 @@ void AmpConvolution::forward (const float* input, int count, Spectrum& result)
 {
     std::copy_n (input, count, work.begin());
     juce::FloatVectorOperations::clear (work.data() + count, size - count);
+   #if JUCE_MAC
+    // Match JUCE's interleaved stride for identical vDSP rounding. Unpack
+    // only positive frequencies and fold normalisation into the copy.
+    DSPSplitComplex split { work.data(), work.data() + 1 };
+    vDSP_fft_zrip (fft->plan, &split, 2, order, kFFTDirection_Forward);
+    for (size_t i = 0; i < bins; ++i)
+    {
+        result.real[i] = work[2 * i] * .5f;
+        result.imag[i] = work[2 * i + 1] * .5f;
+    }
+    result.nyquist = result.imag[0];
+    result.imag[0] = 0;
+   #else
     fft.performRealOnlyForwardTransform (work.data(), false);
     // Use the same conjugate half as JUCE to keep the rounding of the
     // signal entering the next nonlinear stage identical.
@@ -85,6 +116,7 @@ void AmpConvolution::forward (const float* input, int count, Spectrum& result)
     for (size_t k = start; k < bins; ++k)
         result.imag[k] = -work[2 * (size - k) + 1];
     result.nyquist = work[size];
+   #endif
 }
 
 void AmpConvolution::inverse (const Spectrum& data)
@@ -104,9 +136,16 @@ void AmpConvolution::inverse (const Spectrum& data)
         work[2 * k + 1] = data.imag[k];
     }
    #endif
+   #if JUCE_MAC
+    work[1] = data.nyquist;
+    DSPSplitComplex split { work.data(), work.data() + 1 };
+    vDSP_fft_zrip (fft->plan, &split, 2, order, kFFTDirection_Inverse);
+    for (auto& x : work) x /= size;
+   #else
     work[size] = data.nyquist;
     work[size + 1] = 0;
     fft.performRealOnlyInverseTransform (work.data());
+   #endif
 }
 
 void AmpConvolution::prepare (double sourceRate, const juce::dsp::ProcessSpec& spec,

@@ -7,7 +7,7 @@ namespace
 using namespace juce;
 using fjord::AmpProcessor;
 
-// JUCE handles the native ASIO dialog, the player and the plug-in window.
+// JUCE handles the native audio settings dialog, the player and the plug-in window.
 // Keep its exit-time snapshot in a separate PropertySet: after a failed open
 // it can refer to an automatically selected fallback device.
 class BlessedHolder final : public StandalonePluginHolder, private ChangeListener
@@ -48,6 +48,7 @@ private:
 
     void connectPanel()
     {
+        amp().setLowLatency (saved.getBoolValue ("lowLatency", true));
         const int last = saved.getIntValue ("guitarInput", (int) amp().getInputSource());
         amp().selectInputSource ((AmpProcessor::InputSource) jlimit (0, (int) AmpProcessor::InputSource::monoSum, last));
         auto& panel = amp().audioInterface;
@@ -65,6 +66,7 @@ private:
 
     void saveInput()
     {
+        saved.setValue ("lowLatency", amp().lowLatency());
         saved.setValue ("guitarInput", (int) amp().getInputSource());
         if (ready) saved.setValue ("shouldMuteInput", (bool) shouldMuteInput.getValue());
         if (! saved.saveIfNeeded())
@@ -127,6 +129,9 @@ public:
         PropertiesFile::Options options;
         options.applicationName = getApplicationName();
         options.filenameSuffix = ".settings";
+       #if JUCE_MAC
+        options.osxLibrarySubFolder = "Application Support";
+       #endif
         const bool firstRun = ! options.getDefaultFile().existsAsFile();
         saved = std::make_unique<PropertiesFile> (options);
         if (firstRun)
@@ -155,7 +160,7 @@ public:
         if (window == nullptr) return;
         window->pluginHolder->savePluginState();
         window.reset();
-        for (auto key : { "audioSetup", "shouldMuteInput", "guitarInput" })
+        for (auto key : { "audioSetup", "shouldMuteInput", "guitarInput", "lowLatency" })
             session.removeValue (key);
         saved->addAllPropertiesFrom (session);
         saved->saveIfNeeded();

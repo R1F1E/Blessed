@@ -14,6 +14,9 @@
 
 namespace fjord
 {
+#if JUCE_MAC
+bool windowIsOccluded (void* nativeView);
+#endif
 namespace
 {
 using namespace juce;
@@ -1109,7 +1112,17 @@ public:
             source->setTooltip ("Select the input jack. Mono plays through both outputs.");
         }
         else
+        {
             channelMode = addSwitch (stereo, "Mono / Stereo", Key::mode, { 14, 742, 195, 54 });
+            latencyKey = addKey ("Low Latency", Key::graph, { 620, 807, 142, 30 }, [this]
+            {
+                plugin.setLowLatency (! plugin.lowLatency());
+                latencyKey->setToggleState (plugin.lowLatency(), dontSendNotification);
+                notifyStateChange();
+                showLatencyMode();
+            });
+            latencyKey->setTooltip ("Low latency monitoring for this insert. Pitch shifting uses standard timing.");
+        }
         autoInput = addKey ("Auto gain", Key::action, { 212, 749, 114, 40 }, [this]
         {
             auto& adjustment = plugin.engine.inputAdjustment;
@@ -1211,11 +1224,12 @@ public:
             lettering (g, "PRE AMP   /   DI NORMALISATION", { 780, moduleTop + 18, 462, 41 }, 15, pale);
         g.setColour (line);
         for (int x : { 333, 800 }) g.fillRect (x, 747, 1, 44);
+        const int hintWidth = latencyKey != nullptr ? 600 : 748;
         if (peakTicks > 0)
             lettering (g, "DI PEAK   |   Input reached 0 dBFS. Lower the interface gain and check again.",
-                       { 14, 807, 748, 30 }, 15, signalRed);
+                       { 14, 807, hintWidth, 30 }, 15, signalRed);
         else
-            lettering (g, status, { 14, 807, 748, 30 }, 15, pale, false);
+            lettering (g, status, { 14, 807, hintWidth, 30 }, 15, pale, false);
         lettering (g, timing, { 775, 807, 186, 30 }, 15, pale, false);
         lettering (g, "BLESSED   /   " + String (JucePlugin_VersionString), { 970, 807, 180, 30 }, 15, bone);
         lettering (g, showingSheep ? "SHEEP" : "WORM", { 1152, 807, 108, 30 }, 16, palette.accent, true, .10f);
@@ -1561,6 +1575,10 @@ private:
             auto* view = parameterViews[(size_t) id];
             return view != nullptr && view->isVisible() && view->isMouseOverOrDragging (true);
         };
+        if (latencyKey != nullptr && latencyKey->isMouseOver())
+            return plugin.lowLatency() && ! plugin.useShortDelay (plugin.parameterValues())
+                ? "Standard delay while shifting pitch"
+                : "LOW LATENCY   |   Switch before recording. Your DAW may recalculate timing.";
         if (plugin.audioInterface.warning.isNotEmpty()) return plugin.audioInterface.warning;
         if (value (bypass) > 0) return "HOST BYPASS   |   Enable the insert in your DAW to hear processing";
         if (value (power) == 0) return "POWER OFF   |   Turn on Blessed to hear processing";
@@ -1655,9 +1673,20 @@ private:
     {
         updateAutoInput();
         checkReader();
+       #if JUCE_MAC
+        if (plugin.standalone())
+        {
+            auto* peer = getPeer();
+            const bool hidden = peer != nullptr && (! isShowing() || windowIsOccluded (peer->getNativeHandle()));
+            if (outputSpectrum.setSuspended (hidden)) startTimerHz (hidden ? 5 : 30);
+            // Keep Auto Gain and file analysis responsive without running
+            // display FFTs or polling the mouse when the window is covered.
+            if (hidden) return;
+        }
+       #endif
         outputSpectrum.update();
         const auto rate = plugin.engine.outputFeed.sampleRate.load();
-        const auto delay = plugin.getLatencySamples();
+        const auto delay = plugin.engine.monitoringLatency();
         if ((rate != displayRate || delay != displayLatency) && rate > 0)
         {
             displayRate = rate;
@@ -1753,6 +1782,7 @@ private:
         soundB->setToggleState (useB, dontSendNotification);
         copyKey->setButtonText (useB ? "Copy > A" : "Copy > B");
         copyKey->setTooltip (useB ? "Overwrite A with B" : "Overwrite B with A");
+        if (latencyKey != nullptr) latencyKey->setToggleState (plugin.lowLatency(), dontSendNotification);
         if (channelMode != nullptr) channelMode->setEnabled (! plugin.hasSingleInput());
         for (auto id : { doubleOn, spread, sheepDouble, sheepSpread, verbWidth, chorusWidth })
         {
@@ -1796,10 +1826,25 @@ private:
         stock.sort();
         for (const auto& f : stock) library.add (f);
         stockCount = library.size();
+       #if JUCE_MAC
+        const auto factory = File::getSpecialLocation (File::commonApplicationDataDirectory)
+                                 .getChildFile ("Audio/Presets/Borderline Personality/Blessed");
+        for (const auto* group : { "WORM", "SHEEP" })
+        {
+            auto files = factory.getChildFile (group).findChildFiles (File::findFiles, false, "*.worm;*.blessed");
+            files.sort();
+            library.addArray (files);
+            if (String (group) == "WORM") wormEnd = library.size();
+        }
+       #endif
+        factoryEnd = library.size();
         auto personal = userFolder.findChildFiles (File::findFiles, false, "*.blessed;*.worm;*.fjord");
-        auto worm = userFolder.getParentDirectory().getSiblingFile ("WORM").getChildFile ("Presets");
+       #if JUCE_MAC
+        personal.addArray (documentsFolder.findChildFiles (File::findFiles, false, "*.blessed;*.worm;*.fjord"));
+       #endif
+        auto worm = documentsFolder.getParentDirectory().getSiblingFile ("WORM").getChildFile ("Presets");
         personal.addArray (worm.findChildFiles (File::findFiles, false, "*.worm;*.fjord"));
-        auto legacy = userFolder.getParentDirectory().getSiblingFile ("Fjord Amp").getChildFile ("Presets");
+        auto legacy = documentsFolder.getParentDirectory().getSiblingFile ("Fjord Amp").getChildFile ("Presets");
         personal.addArray (legacy.findChildFiles (File::findFiles, false, "*.fjord"));
         personal.sort();
         for (const auto& f : personal) library.add (f);
@@ -1829,6 +1874,13 @@ private:
         });
     }
 
+    void showLatencyMode()
+    {
+        advise (! plugin.lowLatency() ? "Standard latency"
+                : plugin.useShortDelay (plugin.parameterValues()) ? "Low latency monitoring"
+                : "Low latency enabled   /   Standard delay while shifting pitch");
+    }
+
     void inputMenu()
     {
         const auto& device = plugin.audioInterface;
@@ -1841,11 +1893,21 @@ private:
                 menu.addItem (i + 1, inputNames[i], ! single, single || i == (int) plugin.getInputSource());
             if (device.settings) menu.addSeparator();
         }
+        menu.addItem (7, "Low Latency", true, plugin.lowLatency());
+        menu.addSeparator();
         if (device.retry && device.description.isEmpty()) menu.addItem (5, "Retry saved device");
         if (device.settings) menu.addItem (6, "Audio / MIDI Settings...");
         showMenu (source, menu, [] (Panel& p, int id)
         {
             auto& device = p.plugin.audioInterface;
+            if (id == 7)
+            {
+                auto& amp = p.plugin;
+                amp.setLowLatency (! amp.lowLatency());
+                if (device.saveInput) device.saveInput();
+                p.showLatencyMode();
+                return;
+            }
             if (id == 5) return device.retry();
             if (id == 6) return device.settings();
             p.plugin.selectInputSource ((AmpProcessor::InputSource) (id - 1));
@@ -1866,10 +1928,24 @@ private:
             stock.addItem (100 + i, label, true, label == plugin.presetName());
         }
         if (stockCount > 0) menu.addSubMenu ("Worm Factory  (" + String (stockCount) + ")", stock);
-        if (library.size() > stockCount)
+       #if JUCE_MAC
+        auto addFactory = [&] (const String& label, int first, int end)
+        {
+            PopupMenu group;
+            for (int i = first; i < end; ++i)
+            {
+                auto name = library.getReference (i).getFileNameWithoutExtension();
+                group.addItem (100 + i, name, true, name == plugin.presetName());
+            }
+            if (end > first) menu.addSubMenu (label, group);
+        };
+        addFactory ("Blessed / WORM", stockCount, wormEnd);
+        addFactory ("Blessed / SHEEP", wormEnd, factoryEnd);
+       #endif
+        if (library.size() > factoryEnd)
         {
             menu.addSeparator();
-            for (int i = stockCount; i < library.size(); ++i)
+            for (int i = factoryEnd; i < library.size(); ++i)
             {
                 auto label = library.getReference (i).getFileNameWithoutExtension();
                 menu.addItem (100 + i, label, true, label == plugin.presetName());
@@ -1982,7 +2058,15 @@ private:
     Dial* detector {};
     const String idleText = "SCROLL   /   STEP       SHIFT   /   FINE       DOUBLE CLICK   /   RESET       RIGHT CLICK   /   TYPE";
     LookAndFeel_V4 popupTheme { LookAndFeel_V4::getDarkColourScheme() };
-    const File userFolder = File::getSpecialLocation (File::userDocumentsDirectory).getChildFile ("Blessed/Presets");
+    const File documentsFolder = File::getSpecialLocation (File::userDocumentsDirectory).getChildFile ("Blessed/Presets");
+   #if JUCE_MAC
+    const File userFolder = File::getSpecialLocation (File::userApplicationDataDirectory)
+                                .getChildFile ("Audio/Presets/Borderline Personality/Blessed");
+    int wormEnd = 0;
+   #else
+    const File userFolder = documentsFolder;
+   #endif
+    int factoryEnd = 0;
     Array<File> library;
     int stockCount = 0, revision = 0, adviceTicks = 0, peakTicks = 0;
     unsigned toneRevision = 0, referenceRevision = 0;
@@ -1996,7 +2080,7 @@ private:
     OwnedArray<Dial> dials;
     OutputSpectrum outputSpectrum { plugin, palette.accent };
     Key *preset {}, *cab {}, *profile {}, *learnButton {}, *tunerKey {}, *autoInput {}, *source {};
-    Key *soundA {}, *soundB {}, *copyKey {}, *channelMode {};
+    Key *soundA {}, *soundB {}, *copyKey {}, *channelMode {}, *latencyKey {};
     Dial *inMeter {}, *outMeter {};
     std::unique_ptr<FileChooser> chooser;
     std::unique_ptr<ReferenceReader> reader;

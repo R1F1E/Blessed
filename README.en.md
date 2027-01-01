@@ -52,6 +52,10 @@ Save the DAW session to keep both A and B. **SAVE** writes the active slot to a 
 
 ## Build and test
 
+On macOS, use Xcode and CMake 3.25 or newer. Run `cmake --workflow --preset mac` for a native build or `cmake --workflow --preset mac-universal` for arm64 and x86_64. Both build and test the standalone app, AU and VST3 processor code. Run `python3 packaging/macos/package.py` to generate a local PKG and DMG in `Release`. Local packages are for testing and have not been notarized.
+
+### Windows x64
+
 Blessed uses **C++17** and **JUCE 8.0.8**. Install Visual Studio 2022 with the *Desktop development with C++* workload, the Windows SDK, Git and CMake 3.22 or later. CMake fetches JUCE on the first build. For ASIO support, place the ASIO SDK 2.3.4 at `ThirdParty/ASIOSDK` before configuring.
 
 ```powershell
@@ -62,7 +66,7 @@ cd Blessed
 
 The script runs the processor tests and produces `Release/Blessed.exe`. The installable plug-in bundle is at `build/FjordAmp_artefacts/Release/VST3/Blessed.vst3`.
 
-Blessed exposes **65 host parameters**. Both modes report **371 samples (7.73 ms)** of processing latency at 48 kHz. Hardware and driver buffers add to monitoring latency.
+Blessed exposes **65 host parameters**. In 1.5.6, **Low Latency** is on by default in the standalone app and available per instance in the AU and VST3 footer. Older projects retain standard compensation. At 48 kHz, normal playing drops from **371 samples (7.73 ms)** to **59 samples (1.23 ms)**. WORM restores standard timing when transposing or adding the lower octave. Hardware, driver buffers and the host add to monitoring latency.
 
 Version 1.5.4 passed **pluginval at strictness level 10**. All 926 VST3 comparisons against version 1.5.3 produced sample-identical output across seven sample rates.
 

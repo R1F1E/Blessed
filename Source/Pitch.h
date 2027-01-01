@@ -32,6 +32,8 @@ class PitchShifter
 public:
     void prepare (double sampleRate, int lookahead);
     void reset();
+    // Keep an idle read head ready for a transition from unison.
+    void prime (float input) { tick (input, 1.f, 1.f, false, false, false); }
     std::pair<float, float> tick (float input, float ratio, float octaveRatio,
                                   bool preview, bool onset, bool fast);
 

@@ -168,17 +168,15 @@ private:
 
 struct Shaper
 {
-    void prepare (double sampleRate, int lookahead);
+    void prepare (double sampleRate);
     void configure (float chugAmount, float freq);
-    float tick (float x, bool preview);
+    float tick (float x);
     void reset();
 
 private:
     double rate = 48000;
     float amount = 0;
     PickDetector pick;
-    std::vector<float> lookAhead;
-    int readIndex = 0;
     Biquad lowpass, highpass;
 };
 
@@ -248,9 +246,11 @@ class Engine
 {
 public:
     Engine();
-    int prepare (double sr, int channels);
+    int prepare (double sr, int channels, bool monitor, bool live);
+    int publishLatency (bool live);
+    int monitoringLatency() const { return monitorSamples.load (std::memory_order_relaxed); }
     void reset();
-    void render (Samples& io, const Settings& values, bool hostBypass, bool singleDI);
+    void render (Samples& io, const Settings& values, bool hostBypass, bool singleDI, bool live);
     void setCab (Samples&& impulse, double rate);
     void useInternalCab();
 
@@ -265,15 +265,16 @@ private:
         Shaper shape;
         VoiceGate noiseGate;
         PitchTrigger trigger;
-        PitchShifter pitch;
+        PitchShifter pitch, upward;
         CutFilter thickenLP;
         std::array<CutFilter, 2> cuts;
         std::array<ToneSection, profileBands> match, postMatch;
         std::array<float, 11> dirtDelay {};
         std::array<float, 7> octaveDelay {};
         int dirtCursor = 0, octaveCursor = 0;
-        std::vector<float> directDelay, ampDelay;
-        int directCursor = 0, ampCursor = 0;
+        std::vector<float> directDelay, ampDelay, lookAhead;
+        int directCursor = 0, ampCursor = 0, readIndex = 0;
+        float delayInput (float x, int advance, float live);
     };
 
     void resetWorm();
@@ -298,7 +299,16 @@ private:
     Samples main, clean, bass, delayed, ampDry, nylonReturn;
     int channelCount = 2, inputVoices = 2;
     double rate = 48000;
-    int latencySamples = 0;
+    bool monitoring = false;
+    struct PitchMix
+    {
+        float ratio = 1, lower = 0;
+        bool parallel = false;
+    } activePitch;
+    int latencySamples = 0, liveAdvance = 0;
+    std::atomic<int> monitorSamples { 0 };
+    juce::SmoothedValue<float> liveBlend;
+    std::array<float, chunkSize> liveRamp {};
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> driveScale { 1.f };
     juce::SmoothedValue<float> ampMix, cabMix, loFiMix, outputMix, dirtMix;
     juce::SmoothedValue<float> diMix, referenceMix, sheepMix;

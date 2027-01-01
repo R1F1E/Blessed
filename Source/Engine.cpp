@@ -50,6 +50,14 @@ inline float delaySample (float x, std::vector<float>& data, int& index)
     return delayed;
 }
 
+// Read before pushing the current sample, so both taps share one timeline.
+inline float readEarlier (const std::vector<float>& data, int index, int advance)
+{
+    jassert (advance >= 0 && advance < (int) data.size());
+    const int tap = index + advance;
+    return data[(size_t) (tap < (int) data.size() ? tap : tap - (int) data.size())];
+}
+
 template <size_t N>
 Coefficients lookup (const std::array<Coefficients, N>& table, float index)
 {
@@ -625,10 +633,9 @@ void VoiceGate::configure (float gateThreshold)
     threshold = gateThreshold <= -100.f ? 0.f : dbGain (gateThreshold);
 }
 
-void Shaper::prepare (double sampleRate, int lookahead)
+void Shaper::prepare (double sampleRate)
 {
     rate = sampleRate;
-    lookAhead.assign ((size_t) lookahead, 0);
     pick.prepare (sampleRate);
     reset();
 }
@@ -638,8 +645,6 @@ void Shaper::reset()
     lowpass.reset();
     highpass.reset();
     pick.reset();
-    std::fill (lookAhead.begin(), lookAhead.end(), 0.f);
-    readIndex = 0;
 }
 
 void Shaper::configure (float chugAmount, float freq)
@@ -699,13 +704,11 @@ void VoiceGate::process (float input, float& main, float& octave)
     octave = apply (lower, octave, octaveRelease);
 }
 
-float Shaper::tick (float x, bool preview)
+float Shaper::tick (float x)
 {
-    const float buffered = delaySample (x, lookAhead, readIndex);
-    const float delayed = preview ? x : buffered;
-    const float pickGain = pick.tick (delayed);
-    if (amount <= 0) return delayed;
-    return lowpass.tick (delayed) * pickGain - highpass.tick (delayed);
+    const float pickGain = pick.tick (x);
+    if (amount <= 0) return x;
+    return lowpass.tick (x) * pickGain - highpass.tick (x);
 }
 
 void Calibration::load (Convolver& instance, int index) const
@@ -934,7 +937,7 @@ float CutFilter::tick (float x)
     return y;
 }
 
-int Engine::prepare (double sr, int channels)
+int Engine::prepare (double sr, int channels, bool monitor, bool live)
 {
     rate = sr > 0 ? sr : 48000;
     outputFeed.sampleRate.store (rate);
@@ -954,9 +957,20 @@ int Engine::prepare (double sr, int channels)
     const int ampLatency = juce::roundToInt (3 * rate / bank.rate) + 2 * OversampledClip::radius;
     latencySamples = 11 + std::max (ampLatency, juce::roundToInt (rate * .0075));
     const int lookahead = latencySamples - 11 - ampLatency;
+    // Leave 1 ms between the gate key and its signal, including the
+    // 11-sample Low Dirt alignment. Shifted notes use the full delay.
+    monitoring = monitor;
+    const int gateLead = std::max (12, juce::roundToInt (rate * .001));
+    liveAdvance = std::max (0, latencySamples - ampLatency - gateLead);
+    liveBlend.reset (rate, .008);
+    publishLatency (live);
     for (auto& v : voices)
     {
-        v.shape.prepare (rate, lookahead);
+        // A DAW can enable monitoring after prepareToPlay. Reserve both
+        // pitch histories here so switching never allocates in render().
+        v.upward.prepare (rate, latencySamples - ampLatency);
+        v.shape.prepare (rate);
+        v.lookAhead.resize ((size_t) lookahead);
         v.noiseGate.prepare (rate);
         v.trigger.prepare (rate);
         v.pitch.prepare (rate, latencySamples - ampLatency);
@@ -983,7 +997,7 @@ int Engine::prepare (double sr, int channels)
         buffer->setSize (channelCount, chunkSize);
     decimate = std::max (1, juce::roundToInt (rate / 12000));
     reset();
-    return latencySamples;
+    return monitoringLatency();
 }
 
 void Engine::resetWorm()
@@ -991,9 +1005,12 @@ void Engine::resetWorm()
     for (auto& v : voices)
     {
         v.shape.reset();
+        v.readIndex = 0;
+        std::fill (v.lookAhead.begin(), v.lookAhead.end(), 0.f);
         v.noiseGate.reset();
         v.trigger.reset();
         v.pitch.reset();
+        if (monitoring) v.upward.reset();
         v.thickenLP.reset();
         for (auto& stage : v.cuts) stage.reset();
         std::fill (v.ampDelay.begin(), v.ampDelay.end(), 0.f);
@@ -1002,6 +1019,7 @@ void Engine::resetWorm()
         v.octaveCursor = 0;
         v.ampCursor = v.dirtCursor = 0;
     }
+    activePitch = {};
     primary.reset();
     secondary.reset();
     doubler.reset();
@@ -1101,7 +1119,16 @@ void Engine::setFilters (const Settings& v, bool first)
     }
 }
 
-void Engine::render (Samples& io, const Settings& v, bool hostBypass, bool singleDI)
+// The display must also follow state changes while the transport is stopped.
+int Engine::publishLatency (bool live)
+{
+    const int delay = live ? latencySamples - liveAdvance : latencySamples;
+    if (monitoringLatency() != delay)
+        monitorSamples.store (delay, std::memory_order_relaxed);
+    return delay;
+}
+
+void Engine::render (Samples& io, const Settings& v, bool hostBypass, bool singleDI, bool live)
 {
     if (latencySamples == 0 || io.getNumChannels() < channelCount) return;
     // Only a physical single input has a guaranteed identical L/R history.
@@ -1112,6 +1139,11 @@ void Engine::render (Samples& io, const Settings& v, bool hostBypass, bool singl
     if (inputAdjustment.state.load() != InputAdjustment::idle)
         inputAdjustment.measure (io, rate, channelCount == 2 && v[stereo] < .5f);
     const bool wantSheep = v[voiceMode] >= .5f;
+    setBlend (liveBlend, live ? 1.f : 0.f, fresh);
+    // Leave the original signal path intact until this insert opts in.
+    // Keep the shared history warm across fallback and the return fade.
+    monitoring = monitoring || live;
+    const int targetDelay = publishLatency (live);
     if (wantSheep)
     {
         capture.tryCancel();
@@ -1144,13 +1176,12 @@ void Engine::render (Samples& io, const Settings& v, bool hostBypass, bool singl
         sheepMix.setCurrentAndTargetValue (wantSheep ? 1.f : 0.f);
     }
 
-    // Keep a single host latency. When returning to an idle Worm, prime
-    // its lookahead from live DI before fading away from the nylon return.
+    // Prime the WORM lookahead before fading away from the nylon return.
     const bool startWorm = ! wantSheep && ! runWorm;
     if (startWorm && ! fresh)
     {
         resetWorm();
-        warmup = latencySamples;
+        warmup = liveBlend.isSmoothing() ? latencySamples : targetDelay;
     }
     if (wantSheep) warmup = 0;
     if (warmup == 0) sheepMix.setTargetValue (wantSheep ? 1.f : 0.f);
@@ -1196,6 +1227,14 @@ void Engine::processCabinetStage (Convolver& effect, Blend& blend, int count)
     if (! running (blend)) effect.reset();
 }
 
+float Engine::Voice::delayInput (float x, int advance, float live)
+{
+    const float earlier = live > 0 ? readEarlier (directDelay, directCursor, advance) : 0.f;
+    const float full = delaySample (x, directDelay, directCursor);
+    if (live == 0) return full;
+    return live >= 1.f ? earlier : mix (full, earlier, live);
+}
+
 void Engine::processChunk (Samples& io, int offset, int count, const Settings& v)
 {
     const bool mono = channelCount == 2 && v[stereo] < .5f;
@@ -1219,13 +1258,15 @@ void Engine::processChunk (Samples& io, int offset, int count, const Settings& v
         rawAtLimit |= std::max (std::abs (left), std::abs (right)) >= .9999f;
         if (analyseInput) analyse ((left + right) * .5f * inGain);
 
-        const float l = delaySample (left, voices[0].directDelay, voices[0].directCursor);
+        // The dry bypass, SHEEP and both WORM channels follow the same ramp.
+        const float w = liveRamp[(size_t) i] = liveBlend.getNextValue();
+        const float l = voices[0].delayInput (left, liveAdvance, w);
         dryL[i] = l;
         cleanL[i] = (mono ? left + right : left) * inGain;
         float r = l;
         if (inputVoices == 2)
         {
-            r = delaySample (right, voices[1].directDelay, voices[1].directCursor);
+            r = voices[1].delayInput (right, liveAdvance, w);
             dryR[i] = r;
             cleanR[i] = mono ? cleanL[i] : right * inGain;
         }
@@ -1323,17 +1364,30 @@ void Engine::processWorm (int count, const Settings& v)
 {
     const bool matching = running (diMix);
     const bool amplify = running (ampMix);
-    const bool shift = v[pitchOn] >= .5f;
-    const float pitchRatio = shift ? std::exp2 (physical (whammy, v[whammy]) / 12) : 1;
+    // Keep the outgoing pitch heads running until the short tap fades in.
+    if (! monitoring || liveBlend.getTargetValue() == 0 || liveRamp[0] >= 1.f)
+    {
+        const bool shift = v[pitchOn] >= .5f;
+        activePitch.ratio = shift ? std::exp2 (physical (whammy, v[whammy]) / 12) : 1;
+        const bool suppressBass = v[cleanse] > .5f && activePitch.ratio != 1;
+        activePitch.lower = shift && ! suppressBass ? physical (thicken, v[thicken]) * .01f : 0;
+        activePitch.parallel = v[parallel] >= .5f;
+    }
+    const float pitchRatio = activePitch.ratio;
+    const float octaveAmount = activePitch.lower;
     const bool preview = pitchRatio > 1;
     const bool fast = v[latency] >= .5f;
-    const bool suppressBass = v[cleanse] > .5f && pitchRatio != 1;
-    const float octaveAmount = shift && ! suppressBass ? physical (thicken, v[thicken]) * .01f : 0;
     const float direct = std::sqrt (1 - octaveAmount);
     const float extra = std::sqrt (octaveAmount);
     const float octaveRatio = extra > 0 ? .5f * pitchRatio : 1.f;
     const bool dirty = running (dirtMix);
-    const bool parallelVoice = amplify && v[parallel] >= .5f && extra > 0;
+    const bool parallelVoice = amplify && activePitch.parallel && extra > 0;
+    const auto combine = [direct, extra] (float upper, float lower, float live)
+    {
+        if (live == 0) return direct * upper + extra * lower;
+        if (live == 1) return upper;
+        return mix (direct, 1.f, live) * upper + extra * (1.f - live) * lower;
+    };
     for (int i = 0; i < count; ++i)
     {
         const float diDepth = matching ? diMix.getNextValue() : 0.f;
@@ -1348,10 +1402,17 @@ void Engine::processWorm (int count, const Settings& v)
                 if (diDepth < 1.f) x = mix (directDI, x, diDepth);
             }
             clean.setSample (ch, i, x);
-            x = voice.shape.tick (x, preview);
+            if (! monitoring)
+            {
+                const float full = delaySample (x, voice.lookAhead, voice.readIndex);
+                if (! preview) x = full;
+            }
+            x = voice.shape.tick (x);
+            // Reuse the amp bypass scratch space until the pitch stage reads it.
+            if (monitoring) ampDry.setSample (ch, i, x);
             if (dirty) bass.setSample (ch, i, x);
             auto& lag = voice.dirtDelay[(size_t) voice.dirtCursor];
-            main.setSample (ch, i, preview ? x : lag);
+            main.setSample (ch, i, preview && ! monitoring ? x : lag);
             lag = x;
             if (++voice.dirtCursor == 11) voice.dirtCursor = 0;
         }
@@ -1370,11 +1431,32 @@ void Engine::processWorm (int count, const Settings& v)
         auto* octave = clean.getWritePointer (ch);
         for (int i = 0; i < count; ++i)
         {
-            float shaped = x[i];
-            if (dirty)
-                shaped = mix (shaped, std::clamp (bass.getSample (ch, i), -1.f, 1.f), dirtRamp[(size_t) i]);
+            const auto withDirt = [&] (float sample)
+            {
+                if (! dirty) return sample;
+                return mix (sample, std::clamp (bass.getSample (ch, i), -1.f, 1.f), dirtRamp[(size_t) i]);
+            };
             const bool onset = voice.trigger.tick (octave[i], pitchRatio != 1 || extra > 0);
-            auto [pitched, thick] = voice.pitch.tick (shaped, pitchRatio, octaveRatio, preview, onset, fast);
+            float shaped = withDirt (x[i]), early = 0;
+            auto* shifter = &voice.pitch;
+            if (monitoring)
+            {
+                // Delay after shaping so the live and shifted voices can
+                // crossfade without running the shaper or Low Dirt twice.
+                early = voice.lookAhead.empty() ? shaped : readEarlier (voice.lookAhead, voice.readIndex, liveAdvance);
+                shaped = delaySample (shaped, voice.lookAhead, voice.readIndex);
+                const float ahead = withDirt (ampDry.getSample (ch, i));
+                if (preview)
+                {
+                    voice.pitch.prime (shaped);
+                    shifter = &voice.upward;
+                    shaped = ahead;
+                }
+                else voice.upward.prime (ahead);
+            }
+            auto [pitched, thick] = shifter->tick (shaped, pitchRatio, octaveRatio, preview, onset, fast);
+            const float live = liveRamp[(size_t) i];
+            if (live > 0) pitched = live >= 1.f ? early : mix (pitched, early, live);
             // Key the two returns from the DI. The octave closes faster so a
             // delay-line splice cannot smear the space between palm mutes.
             voice.noiseGate.process (octave[i], pitched, thick);
@@ -1385,7 +1467,7 @@ void Engine::processWorm (int count, const Settings& v)
             if (++voice.octaveCursor == (int) voice.octaveDelay.size()) voice.octaveCursor = 0;
             // The unison return at +12 already has the full dry-path delay.
             const float serialOctave = pitchRatio == 2.f ? thick : aligned;
-            const float sum = direct * pitched + extra * serialOctave;
+            const float sum = combine (pitched, serialOctave, live);
             octave[i] = thick;
             ampDry.setSample (ch, i, delaySample (sum, voice.ampDelay, voice.ampCursor));
             x[i] = parallelVoice ? pitched : sum;
@@ -1406,7 +1488,7 @@ void Engine::processWorm (int count, const Settings& v)
             {
                 auto* x = main.getWritePointer (ch);
                 for (int i = 0; i < count; ++i)
-                    x[i] = direct * x[i] + extra * clean.getSample (ch, i);
+                    x[i] = combine (x[i], clean.getSample (ch, i), liveRamp[(size_t) i]);
             }
         }
         if (ampMix.isSmoothing()) blendBlock (main, ampDry, ampMix, count, inputVoices);

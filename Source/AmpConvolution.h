@@ -14,6 +14,10 @@ class AmpConvolution
     using Buffer = juce::AudioBuffer<float>;
 
 public:
+   #if JUCE_MAC
+    AmpConvolution();
+    ~AmpConvolution();
+   #endif
     static constexpr int block = 128;
     void prepare (double sourceRate, const juce::dsp::ProcessSpec&, std::initializer_list<const Buffer*> filters);
     void prepareLike (const AmpConvolution& source);
@@ -53,8 +57,14 @@ private:
     void forward (const float* input, int count, Spectrum& result);
     void inverse (const Spectrum& data);
 
+   #if JUCE_MAC
+    struct MacFFT;
+    std::unique_ptr<MacFFT> fft;
+    std::array<float, size> work {};
+   #else
     juce::dsp::FFT fft { order };
     std::array<float, 2 * size> work {};
+   #endif
     // Shared only at prepare time. History and scratch never leave this instance.
     using Kernels = std::vector<std::vector<Spectrum>>;
     std::shared_ptr<const Kernels> kernels;
