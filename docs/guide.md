@@ -1,6 +1,6 @@
 # Blessed 使用手册
 
-[项目首页](../README.md) · [下载 Windows x64](https://github.com/R1F1E/Blessed/releases/tag/v1.5.4) · [六个预设](../Presets/) · [构建与测试](development.md)
+[项目首页](../README.md) · [构建 Windows x64](development.md#windows-x64) · [六个预设](../Presets/) · [构建与测试](development.md)
 
 | 使用场景 | 章节 |
 | :--- | :--- |
@@ -18,11 +18,11 @@
 
 ### Windows
 
-解压 `Blessed-1.5.4-Win64.zip`。独立版适合直接接琴练习，VST3 版可以在宿主里保留吉他干声（DI），随时更换音色。
+按[构建指南](development.md#windows-x64)编译 Blessed。独立版适合直接接琴练习，VST3 版可以在宿主里保留吉他干声（DI），随时更换音色。
 
 ### 独立版
 
-1. 运行 `Blessed.exe`。从左下角输入菜单或左上角 **Options** 打开 **Audio/MIDI Settings**，选择驱动、声卡、输入输出通道、采样率和缓冲大小。以 Zen Quadro Synergy Core 为例，可以从 ASIO、48 kHz、64 帧开始。若窗口显示输入静音，取消 **Mute audio input**。
+1. 运行 `Release/Blessed.exe`。从左下角输入菜单或左上角 **Options** 打开 **Audio/MIDI Settings**，选择驱动、声卡、输入输出通道、采样率和缓冲大小。可从 48 kHz、64 帧开始。仅在构建时启用 ASIO 后才能选择 ASIO 驱动。若窗口显示输入静音，取消 **Mute audio input**。
 2. 左下角输入菜单显示声卡的物理通道号。例如，启用了第 3、4 口，吉他插在第 4 口，就选 `Input 4 | Mono`。单路吉他默认居中。要听立体声效果，请启用两个输出通道。
 
 ### 低延迟监听
@@ -36,7 +36,7 @@ WORM 启用 PITCH 且 WHAMMY 偏离 0 或 THICKEN 大于 0 时，自动恢复 37
 
 ### VST3 与 Cubase
 
-1. 打开 `%LOCALAPPDATA%\Programs\Common\VST3`，目录不存在时先创建。将压缩包 `VST3` 目录中的整个 `Blessed.vst3` 文件夹复制进去，再在宿主中重新扫描插件。Blessed 有独立的 VST3 标识，可以和原来的 WORM 一起使用。
+1. 打开 `%LOCALAPPDATA%\Programs\Common\VST3`，目录不存在时先创建。将 `build/FjordAmp_artefacts/Release/VST3` 中的整个 `Blessed.vst3` 文件夹复制进去，再在宿主中重新扫描插件。Blessed 有独立的 VST3 标识，可以和原来的 WORM 一起使用。
 2. 在 Cubase 新建单声道音频轨，输入选择吉他所在的 **Left - Stereo In** 或 **Right - Stereo In**，输出选择 **Stereo Out**，全景居中。
 3. 在插入效果里选择 **Blessed**，点亮轨道扬声器图标。要比较几个箱头，先录一条干声，再用同一条录音轮流试听。
 

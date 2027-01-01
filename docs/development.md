@@ -34,7 +34,7 @@ cd Blessed
 ```
 
 - **JUCE 8.0.8**　首次配置时由 CMake 通过 Git 获取。离线构建可预先将源码放入 `ThirdParty/JUCE`，确保其中包含 `CMakeLists.txt`。
-- **ASIO SDK 2.3.4**　自行编译带 ASIO 支持的独立版时，在首次配置前准备好 `ThirdParty/ASIOSDK/common/iasiodrv.h`。发布页提供的独立版已启用 ASIO。
+- **ASIO SDK 2.3.4**　自行编译带 ASIO 支持的独立版时，在首次配置前准备好 `ThirdParty/ASIOSDK/common/iasiodrv.h`。默认构建无需 ASIO SDK。
 
 ### 构建与处理器测试
 
@@ -61,7 +61,7 @@ ctest --test-dir build -C Release --output-on-failure
 
 ## 版本验证
 
-[Windows x64 1.5.4](https://github.com/R1F1E/Blessed/releases/tag/v1.5.4) 以 1.5.3 为回归基准。下表记录发布前在本机完成的检查。仓库里的 [Processor 测试](../Tests/ProcessorTest.cpp) 可独立运行，覆盖信号处理、预设、IR、A/B、参数切换和工程恢复等行为。
+Windows x64 1.5.4（[历史源码](https://github.com/R1F1E/Blessed/tree/v1.5.4)） 以 1.5.3 为回归基准。下表记录发布前在本机完成的检查。仓库里的 [Processor 测试](../Tests/ProcessorTest.cpp) 可独立运行，覆盖信号处理、预设、IR、A/B、参数切换和工程恢复等行为。
 
 | 项目 | 条件 | 结果 |
 | :--- | :--- | :--- |

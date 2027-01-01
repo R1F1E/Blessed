@@ -1,8 +1,7 @@
 ![Blessed — WORM high-gain amp and SHEEP nylon-string model for Windows x64, VST3 and standalone](docs/blessed.svg)
 
 <p align="center">
-  <a href="https://github.com/R1F1E/Blessed/releases/download/v1.5.4/Blessed-1.5.4-Win64.zip"><strong>Download for Windows</strong></a> &nbsp;·&nbsp;
-  <a href="https://github.com/R1F1E/Blessed/releases/tag/v1.5.4">v1.5.4 release notes</a> &nbsp;·&nbsp;
+  <a href="LICENSE">AGPL-3.0-only</a> &nbsp;·&nbsp;
   <a href="Presets/">Presets</a> &nbsp;·&nbsp;
   <a href="#build-and-test">Build and test</a> &nbsp;·&nbsp;
   <a href="README.md">简体中文</a>
@@ -27,10 +26,10 @@
 
 ## Quick start
 
-Extract `Blessed-1.5.4-Win64.zip` and choose how you want to play.
+[Build Blessed from source](#build-and-test). The default Windows build works without the optional ASIO SDK.
 
-- **Standalone** — Run `Blessed.exe`. Open **Options → Audio/MIDI Settings**, select your ASIO device and enable your inputs and outputs. Select the guitar input at the bottom left. Blessed recalls your device and routing on the next launch.
-- **VST3** — Copy the entire `Blessed.vst3` folder from `VST3` to `%LOCALAPPDATA%\Programs\Common\VST3`. Rescan plug-ins in your DAW, insert **Blessed** on the guitar track and enable input monitoring.
+- **Standalone** — On Windows, run `Release/Blessed.exe`. Open **Options → Audio/MIDI Settings**, select your audio device and enable your inputs and outputs. Select the guitar input at the bottom left. Blessed recalls your device and routing on the next launch.
+- **VST3** — Copy the entire `Blessed.vst3` folder from `build/FjordAmp_artefacts/Release/VST3` to `%LOCALAPPDATA%\Programs\Common\VST3`. Rescan plug-ins in your DAW, insert **Blessed** on the guitar track and enable input monitoring.
 
 Drag a preset from `Presets` onto the panel. Click **AUTO GAIN** and play your loudest passage for three seconds. Blessed adjusts input gain for a peak of −12 dBFS. For a wider sound from one guitar, enable stereo output and turn on **DOUBLE**. Start at 12 ms, then try 6 ms for a tighter feel or 24 ms for more separation.
 
@@ -77,3 +76,9 @@ Version 1.5.4 passed **pluginval at strictness level 10**. All 926 VST3 comparis
 [Report a bug, suggest a feature or ask for help](https://github.com/R1F1E/Blessed/issues/new/choose) · [Open a PR](CONTRIBUTING.md#english) · [Build status](https://github.com/R1F1E/Blessed/actions/workflows/build.yml) · [Security](SECURITY.md#english)
 
 For audio glitches, latency or recall issues, include the version, host or standalone app, sample rate, buffer size and shortest steps to reproduce. A factory preset name helps us try the same sound.
+
+## License
+
+Blessed’s source code, documentation, original artwork, presets and calibration data are licensed under the [GNU Affero General Public License, version 3 only](LICENSE) (`AGPL-3.0-only`).
+
+Third-party dependencies, including [JUCE 8.0.8](https://github.com/juce-framework/JUCE/blob/8.0.8/LICENSE.md) and the optional ASIO SDK, retain their own licenses. Before distributing binaries, check the dependency terms, include the required notices and provide the corresponding source.

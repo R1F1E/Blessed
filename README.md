@@ -1,8 +1,8 @@
 ![Blessed — WORM 高增益箱头与 SHEEP 尼龙弦模拟，Windows x64，VST3 与独立版](docs/blessed.svg)
 
 <p align="center">
-  <a href="https://github.com/R1F1E/Blessed/releases/download/v1.5.4/Blessed-1.5.4-Win64.zip"><strong>下载 Windows 版</strong></a> &nbsp;·&nbsp;
-  <a href="https://github.com/R1F1E/Blessed/releases/tag/v1.5.4">v1.5.4 更新说明</a> &nbsp;·&nbsp;
+  <a href="docs/development.md#编译"><strong>从源码构建</strong></a> &nbsp;·&nbsp;
+  <a href="LICENSE">AGPL-3.0-only</a> &nbsp;·&nbsp;
   <a href="docs/guide.md">使用手册</a> &nbsp;·&nbsp;
   <a href="docs/development.md">构建与测试</a> &nbsp;·&nbsp;
   <a href="README.en.md">English</a>
@@ -31,10 +31,10 @@
 
 **Windows x64**
 
-解压 `Blessed-1.5.4-Win64.zip` 后，可以直接演奏，也可以在宿主里录音。
+先按 [Windows 构建指南](docs/development.md#windows-x64) 编译。默认构建无需 ASIO SDK。
 
-- **独立版**　运行 `Blessed.exe`。在 **Options → Audio/MIDI Settings** 选择 ASIO 驱动和输入输出通道，再从左下角选择吉他接入的物理端口。下次启动会恢复这套设置。
-- **VST3**　把 `VST3` 中的整个 `Blessed.vst3` 文件夹复制到 `%LOCALAPPDATA%\Programs\Common\VST3`。在宿主中重新扫描插件，把 **Blessed** 插到吉他轨并开启监听。
+- **独立版**　运行 `Release/Blessed.exe`。在 **Options → Audio/MIDI Settings** 选择音频设备和输入输出通道，再从左下角选择吉他接入的物理端口。下次启动会恢复这套设置。
+- **VST3**　把 `build/FjordAmp_artefacts/Release/VST3` 中的整个 `Blessed.vst3` 文件夹复制到 `%LOCALAPPDATA%\Programs\Common\VST3`。在宿主中重新扫描插件，把 **Blessed** 插到吉他轨并开启监听。
 
 将 `Presets` 里的预设拖到面板上，点击 **AUTO GAIN**，用演奏时最大的力度弹 3 秒。插件会以 −12 dBFS 峰值为目标调整输入增益。要用一把吉他做出左右声场，启用立体声输出，再打开 **DOUBLE**，从 12 ms 开始试听。
 
@@ -65,3 +65,9 @@ v1.5.4 通过了 **pluginval 严格度 10** 验证。与 v1.5.3 的 926 组 VST3
 [报告故障、建议功能或提问](https://github.com/R1F1E/Blessed/issues/new/choose) · [提交第一个 PR](CONTRIBUTING.md) · [构建状态](https://github.com/R1F1E/Blessed/actions/workflows/build.yml) · [安全报告](SECURITY.md)
 
 反馈爆音、延迟或预设恢复问题时，请附上版本、宿主或独立版、采样率、缓冲大小和最短复现步骤。能用内置预设复现的话，写出预设名就好。
+
+## 开源许可
+
+Blessed 的源码、文档、自有界面素材、预设和校准数据按 [GNU Affero 通用公共许可证第 3 版](LICENSE)（仅此版本，`AGPL-3.0-only`）发布。欢迎按许可使用、修改和再分发。
+
+[JUCE 8.0.8](https://github.com/juce-framework/JUCE/blob/8.0.8/LICENSE.md) 和可选的 ASIO SDK 等第三方依赖各自适用其许可。分发二进制文件前，请核对[发布检查单](docs/releasing.md)。
