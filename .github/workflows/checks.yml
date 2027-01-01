@@ -2,6 +2,8 @@ name: Repository checks
 
 on:
   pull_request:
+    # Retargeting an existing PR to main raises edited, not synchronize.
+    types: [opened, edited, reopened, synchronize, ready_for_review]
   push:
     branches: [main]
   workflow_dispatch:
