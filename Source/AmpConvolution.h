@@ -35,12 +35,13 @@ private:
     {
         alignas (32) std::array<float, bins> real, imag;
         float nyquist;
-        void accumulate (const Spectrum& input, const Spectrum& filter);
+        void addProduct (const Spectrum& base, const Spectrum& input, const Spectrum& filter);
     };
 
     struct Return
     {
-        Spectrum tail {};
+        // Read one tail while assembling the following block in the other.
+        std::array<Spectrum, 2> tails {};
         std::array<float, partition> overlap {};
     };
 
@@ -49,13 +50,13 @@ private:
         std::array<float, block> pending {};
         std::vector<Spectrum> history;
         std::vector<Return> returns;
-        size_t current = 0, validBlocks = 0;
+        size_t current = 0, validBlocks = 0, activeTail = 0;
         int pendingCount = 0, flushFrames = 0;
     };
 
     void prepareChannels (size_t channels);
     void forward (const float* input, int count, Spectrum& result);
-    void inverse (const Spectrum& data);
+    void inverse (Spectrum& data, int start, int end);
 
    #if JUCE_MAC
     struct MacFFT;
