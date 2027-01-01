@@ -1,6 +1,7 @@
 #include "Engine.h"
 #include <BinaryData.h>
 #include <numeric>
+#include <type_traits>
 #include <cstring>
 #if JUCE_INTEL && JUCE_64BIT
  #include <emmintrin.h>
@@ -1016,11 +1017,8 @@ void Engine::resetWorm()
         v.noiseGate.reset();
         v.trigger.reset();
         v.pitch.reset();
-        if (monitoring)
-        {
-            v.upward.reset();
-            v.livePitch.reset();
-        }
+        if (monitoring) v.upward.reset();
+        v.livePitch.reset();
         v.thickenLP.reset();
         for (auto& stage : v.cuts) stage.reset();
         std::fill (v.ampDelay.begin(), v.ampDelay.end(), 0.f);
@@ -1153,7 +1151,18 @@ void Engine::render (Samples& io, const Settings& v, bool hostBypass, bool singl
     selectTiming (mode);
     // Leave the original signal path intact until this insert opts in.
     // Keep the shared history warm across fallback and the return fade.
-    monitoring = monitoring || mode != Timing::standard;
+    if (! monitoring && mode != Timing::standard)
+    {
+        // Before first opt-in the standard head holds the preview history
+        // of a rising note. Keep that head playing throughout the fade.
+        if (activePitch.ratio > 1)
+        {
+            static_assert (std::is_nothrow_swappable_v<PitchShifter>);
+            for (auto& voice : voices)
+                std::swap (voice.pitch, voice.upward);
+        }
+        monitoring = true;
+    }
     const int targetDelay = publishLatency (mode);
     if (wantSheep)
     {
@@ -1450,10 +1459,10 @@ void Engine::processWorm (int count, const Settings& v)
             }
             x = voice.shape.tick (x);
             // Reuse the amp bypass scratch space until the pitch stage reads it.
-            if (monitoring) ampDry.setSample (ch, i, x);
+            if (monitoring || preview) ampDry.setSample (ch, i, x);
             if (dirty) bass.setSample (ch, i, x);
             auto& lag = voice.dirtDelay[(size_t) voice.dirtCursor];
-            main.setSample (ch, i, preview && ! monitoring ? x : lag);
+            main.setSample (ch, i, lag);
             lag = x;
             if (++voice.dirtCursor == 11) voice.dirtCursor = 0;
         }
@@ -1495,6 +1504,13 @@ void Engine::processWorm (int count, const Settings& v)
                     shaped = ahead;
                 }
                 else voice.upward.prime (ahead);
+            }
+            else
+            {
+                // Record continuously so a previous upshift cannot replay
+                // stale audio. Priming does not run a second splice search.
+                voice.livePitch.prime (alignedInput);
+                if (preview) shaped = withDirt (ampDry.getSample (ch, i));
             }
             const auto w = weights[(size_t) i];
             const float live = w.direct;

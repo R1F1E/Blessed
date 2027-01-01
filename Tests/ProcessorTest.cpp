@@ -1458,6 +1458,40 @@ void checkHostedMonitoring()
             AudioProcessor::setTypeOfNextNewPlugin (AudioProcessor::wrapperType_Undefined);
             return p;
         };
+        // First opt-in during a sustained upshift must keep the standard
+        // read head alive while the shorter path acquires its first samples.
+        {
+            auto held = create();
+            for (int id : { shapeOn, matchOn, ampOn, cabOn, gate, thicken, dirt })
+                held->setValue (id, 0);
+            held->setValue (whammy, normalise (whammy, 12.f));
+            held->prepareToPlay (48000, 64);
+            Samples audio (2, 64);
+            int quiet = 0, longest = 0;
+            float previous = 0, jump = 0;
+            for (int block = 0; block < 144; ++block)
+            {
+                if (block == 128) held->setLowLatency (true);
+                for (int i = 0; i < 64; ++i)
+                    for (int ch = 0; ch < 2; ++ch)
+                        audio.setSample (ch, i, .1f * std::sin (.029f * (block * 64 + i)));
+                checkAudio (*held, audio);
+                if (block == 127) require (audio.getMagnitude (0, 64) > .025f, "Missing sustained note");
+                for (int i = 0; i < 64; ++i)
+                {
+                    const float sample = audio.getSample (0, i);
+                    if (block >= 128)
+                    {
+                        quiet = std::abs (sample) < .0001f ? quiet + 1 : 0;
+                        longest = std::max (longest, quiet);
+                        jump = std::max (jump, std::abs (sample - previous));
+                    }
+                    previous = sample;
+                }
+            }
+            std::cout << "First upshift transition: silent samples " << longest << ", largest step " << jump << "\n";
+            require (longest < 8 && jump < .03f, "First live upshift interrupted a held note");
+        }
         Listener listener;
         auto p = create();
         p->prepareToPlay (48000, 64);
@@ -1787,9 +1821,12 @@ void checkReference (AmpProcessor& plugin, AudioProcessorEditor& editor)
         return meter.levels();
     };
     const auto before = render (5);
-    MessageManager::getInstance()->runDispatchLoopUntil (80);
     const auto learned = capture.readProfile();
-    require (learned.enabled && learned.learned && compare->isEnabled(), "Missing reference result");
+    require (learned.enabled && learned.learned, "Missing reference result");
+    // The editor timer may not have fired yet on a busy CI runner.
+    for (int retry = 0; retry < 50 && ! compare->isEnabled(); ++retry)
+        MessageManager::getInstance()->runDispatchLoopUntil (20);
+    require (compare->isEnabled(), "Reference comparison did not become available");
     const auto after = render (2);
     auto distance = [&] (const ToneCurve& curve)
     {
