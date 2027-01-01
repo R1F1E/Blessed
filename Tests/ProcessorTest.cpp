@@ -1397,6 +1397,21 @@ void checkRuler (AmpProcessor& plugin, Component& view, int id)
 
 void checkSpectrumScale()
 {
+    // A single differing sample must stay in the right FIR path until
+    // it leaves the complete filter window, including a ring wrap.
+    SpectrumWindow<9> window;
+    window.prepare (48000, 20, 2000);
+    auto filter = dsp::FilterDesign<float>::designFIRLowpassWindowMethod (
+        1200.f, 48000., 32, dsp::WindowingFunction<float>::blackman);
+    for (int i = 0; i < 600; ++i)
+    {
+        window.push (.25f, i == 506 ? -.25f : .25f);
+        if (i < 500) continue;
+        const auto [left, right] = window.lowpass (*filter);
+        const int tap = i - 506;
+        const float difference = tap >= 0 && tap <= 32 ? .5f * filter->getRawCoefficients()[tap] : 0.f;
+        require (std::abs (left - right - difference) < 1.e-6f, "Spectrum lost the stereo FIR history");
+    }
     require (GraphScale::position (20) == 0 && GraphScale::position (16000) == 1, "Spectrum bounds");
     auto plugin = std::make_unique<AmpProcessor>();
     const auto accent = Colours::red;

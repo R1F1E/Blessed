@@ -50,10 +50,12 @@ public:
     {
         samples = {};
         cursor = 0;
+        matching = size;
     }
 
     void push (float left, float right)
     {
+        matching = left == right ? std::min (matching + 1, size) : 0;
         samples[0][cursor] = left;
         samples[1][cursor] = right;
         cursor = (cursor + 1) % size;
@@ -62,8 +64,17 @@ public:
     std::pair<float, float> lowpass (const juce::dsp::FIR::Coefficients<float>& filter) const
     {
         const auto* coefficients = filter.getRawCoefficients();
+        const auto filterOrder = filter.getFilterOrder();
+        // A stereo IR or doubler can split the signal mid-window. Share
+        // the result only after every differing sample has left the FIR.
         float left = 0, right = 0;
-        for (size_t i = 0; i <= filter.getFilterOrder(); ++i)
+        if ((size_t) matching > filterOrder)
+        {
+            for (size_t i = 0; i <= filterOrder; ++i)
+                left += coefficients[i] * samples[0][(cursor - 1 - i) & (size - 1)];
+            return { left, left };
+        }
+        for (size_t i = 0; i <= filterOrder; ++i)
         {
             const auto index = (cursor - 1 - i) & (size - 1);
             left  += coefficients[i] * samples[0][index];
@@ -76,7 +87,7 @@ public:
     {
         power.fill (0);
         if (first > last) return;
-        const bool mono = samples[0] == samples[1];
+        const bool mono = matching == size;
         for (int ch = 0; ch < (mono ? 1 : 2); ++ch)
         {
             const auto& channel = samples[(size_t) ch];
@@ -116,6 +127,7 @@ private:
     std::array<std::array<float, size>, 2> samples {};
     std::array<float, size / 2 + 1> power {};
     size_t cursor = 0;
+    int matching = size;
     float binsPerHz = 0;
     int first = 0, last = 0;
 };
@@ -227,7 +239,8 @@ public:
             underCurve.lineTo (plotLeft, bottom);
             underCurve.closeSubPath();
         }
-        repaint();
+        // The live trace never touches the tab buttons or axis labels.
+        repaint ((int) plotLeft - 3, (int) bottom - trailHeight - 3, trailWidth + 6, trailHeight + 6);
     }
 
     void paint (juce::Graphics& g) override
