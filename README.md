@@ -1,10 +1,16 @@
-![Blessed — WORM 高增益箱头与 SHEEP 尼龙弦模拟，Windows x64，VST3 与独立版](docs/blessed.svg)
+![Blessed — WORM 高增益箱头与 SHEEP 尼龙弦模拟，Windows 与 macOS，VST3、AU 与独立版](docs/blessed.svg)
+
+[![Build and test](https://github.com/R1F1E/Blessed/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/R1F1E/Blessed/actions/workflows/build.yml)
+[![Repository checks](https://github.com/R1F1E/Blessed/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/R1F1E/Blessed/actions/workflows/checks.yml)
+[![License](https://img.shields.io/badge/license-AGPL--3.0--only-254bfa)](LICENSE)
+[![JUCE 8.0.8 and C++17](https://img.shields.io/badge/JUCE_8.0.8-C%2B%2B17-16181d)](CMakeLists.txt)
+[![Stars](https://img.shields.io/github/stars/R1F1E/Blessed)](https://github.com/R1F1E/Blessed/stargazers)
 
 <p align="center">
   <a href="docs/development.md#编译"><strong>从源码构建</strong></a> &nbsp;·&nbsp;
-  <a href="LICENSE">AGPL-3.0-only</a> &nbsp;·&nbsp;
+  <a href="CHANGELOG.md">更新记录</a> &nbsp;·&nbsp;
   <a href="docs/guide.md">使用手册</a> &nbsp;·&nbsp;
-  <a href="docs/development.md">构建与测试</a> &nbsp;·&nbsp;
+  <a href="https://github.com/users/R1F1E/projects/1">开发看板</a> &nbsp;·&nbsp;
   <a href="README.en.md">English</a>
 </p>
 
@@ -24,6 +30,19 @@
     <td valign="top"><strong>NYLON</strong> 在拾音器原声和尼龙弦模拟之间连续混合。BODY 调节琴体共鸣，SOFTEN 柔化起音，BLEND 加入琴桥声。后级配有压缩、合唱和混响。</td>
   </tr>
 </table>
+
+## 试听同一输入下的两种音色
+
+[干声](docs/media/dry.wav) · [WORM · SPLIT - Rhythm](docs/media/worm.wav) · [SHEEP · Sheep - Bare](docs/media/sheep.wav)
+
+每段 WAV 长 4 秒。先听前两次拨弦的起音，再听第三次的尾音。三段使用同一组合成拨弦测试信号，后两段由 Blessed 1.5.6 开发版实际处理，采样率 48 kHz，缓冲 64 帧。已按均方根电平配平，建议从小音量开始。
+
+<details>
+<summary>查看 DRIVE 和 NYLON 从 20% 调到 92% 的操作动图</summary>
+
+![WORM 和 SHEEP 参数调节演示](docs/media/controls.gif)
+
+</details>
 
 ## 快速开始
 
@@ -65,6 +84,8 @@ v1.5.4 通过了 **pluginval 严格度 10** 验证。与 v1.5.3 的 926 组 VST3
 [报告故障、建议功能或提问](https://github.com/R1F1E/Blessed/issues/new/choose) · [提交第一个 PR](CONTRIBUTING.md) · [构建状态](https://github.com/R1F1E/Blessed/actions/workflows/build.yml) · [安全报告](SECURITY.md)
 
 反馈爆音、延迟或预设恢复问题时，请附上版本、宿主或独立版、采样率、缓冲大小和最短复现步骤。能用内置预设复现的话，写出预设名就好。
+
+[社区问答](https://github.com/R1F1E/Blessed/discussions/categories/q-a) · [分享预设](https://github.com/R1F1E/Blessed/discussions/categories/show-and-tell) · [路线图](ROADMAP.md) · [参与讨论](https://github.com/R1F1E/Blessed/discussions/categories/ideas) · [行为准则](CODE_OF_CONDUCT.md) · [第三方声明](THIRD_PARTY_NOTICES.md)
 
 ## 开源许可
 

@@ -51,15 +51,16 @@ git push -u origin docs/input-routing
 Windows 运行 `.\build.ps1 -AmpOnly -Test`。在 macOS 上可复现 CI 的 Release 构建。
 
 ```sh
-cmake -S . -B build-ci -DCMAKE_BUILD_TYPE=Release -DFJORD_BUILD_LINK=OFF -DFJORD_TESTS=ON
+cmake -S . -B build-ci -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DFJORD_BUILD_LINK=OFF -DFJORD_TESTS=ON
 cmake --build build-ci --parallel 3
+lipo -archs build-ci/FjordTests
 ctest --test-dir build-ci --no-tests=error --output-on-failure
 ```
 
-[自动检查](https://github.com/R1F1E/Blessed/actions)会验证工作流、Markdown 本地文件链接、Python 语法和校准数据。改动源码、测试、预设、打包或构建配置时会额外编译两平台并运行 Processor。Windows CI 不含 ASIO SDK。需要重跑完整构建时，在 **Actions → Build and test → Run workflow** 选择分支。未测平台或设备请在 PR 里写明。
+[自动检查](https://github.com/R1F1E/Blessed/actions)会验证工作流、Markdown 本地文件链接、Python 语法和校准数据。只有改动全部位于 `docs/` 或根目录 Markdown 文件时，PR 才能跳过双平台构建。其他改动需要 Windows、macOS 编译并运行 Processor。**CI Summary** 检查两个平台的结果。标题和仓库检查单独执行。Windows CI 不含 ASIO SDK。macOS CI 构建 arm64 和 x86_64 双架构版本，默认在 Apple Silicon 上运行测试。手动触发时可勾选 Intel Mac 原生测试以[复查卷积差异](ROADMAP.md)。需要重跑完整构建时，在 **Actions → Build and test → Run workflow** 选择分支。未测平台或设备请在 PR 里写明。
 
 ## English
 
 Start a focused branch from current `main`. Use a PR title such as `fix(worm): Smooth cabinet changes` or `docs: Explain mono input routing`. Scope is optional. Add `!` before the colon for a breaking change and describe migration. Use `feat`, `fix`, `perf`, `docs`, `test`, `build`, `ci`, `refactor`, `style`, `chore` or `revert`. The title becomes the squash commit subject.
 
-Include reproduction steps, results and untested cases. Run `.\build.ps1 -AmpOnly -Test` on Windows or the CMake commands above on macOS. For audio changes, report host, preset, rate, buffer and latency. Check automation, A/B and old sessions after state changes. Keep private recordings, credentials and third-party SDKs out of Git. Wait for applicable checks before merging.
+Include reproduction steps, results and untested cases. Run `.\build.ps1 -AmpOnly -Test` on Windows or the CMake commands above on macOS. For audio changes, report host, preset, rate, buffer and latency. Check automation, A/B and old sessions after state changes. Keep private recordings, credentials and third-party SDKs out of Git. Wait for the title, repository checks and **CI Summary**. Only PRs limited to `docs/` or top-level Markdown files can skip the Windows and macOS builds. macOS CI builds both architectures and runs on Apple Silicon by default. Select Intel in the manual workflow to reproduce the [native Intel convolution mismatch](ROADMAP.md). Merged branches in this repository are deleted automatically.

@@ -2,28 +2,17 @@ name: Build and test
 
 on:
   pull_request:
+    # Retargeting an existing PR to main raises edited, not synchronize.
+    types: [opened, edited, reopened, synchronize, ready_for_review]
     branches: [main]
-    paths:
-      - 'Source/**'
-      - 'Tests/**'
-      - 'Presets/**'
-      - 'packaging/**'
-      - 'CMake*'
-      - 'cmake/**'
-      - 'build.ps1'
-      - '.github/workflows/build.yml'
   push:
     branches: [main]
-    paths:
-      - 'Source/**'
-      - 'Tests/**'
-      - 'Presets/**'
-      - 'packaging/**'
-      - 'CMake*'
-      - 'cmake/**'
-      - 'build.ps1'
-      - '.github/workflows/build.yml'
   workflow_dispatch:
+    inputs:
+      intel_mac:
+        description: Reproduce the native Intel convolution check on macOS 15
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -33,7 +22,25 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  scope:
+    name: Determine build scope
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    outputs:
+      build: ${{ steps.scope.outputs.build }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: scope
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: python3 .github/build_scope.py >> "$GITHUB_OUTPUT"
+
   windows:
+    needs: scope
+    if: needs.scope.outputs.build == 'true'
     name: Windows x64 · VST3 + Standalone
     runs-on: windows-2022
     timeout-minutes: 35
@@ -48,8 +55,11 @@ jobs:
         run: ./build.ps1 -AmpOnly -Test
 
   mac:
+    needs: scope
+    if: needs.scope.outputs.build == 'true'
     name: macOS · Release + Processor
-    runs-on: macos-15
+    # Compile both architectures. The manual option also exercises native Intel tests.
+    runs-on: ${{ inputs.intel_mac && 'macos-15-intel' || 'macos-26' }}
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -58,8 +68,30 @@ jobs:
       - name: Configure Blessed
         run: >-
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
           -DFJORD_BUILD_LINK=OFF -DFJORD_TESTS=ON
       - name: Build Release
         run: cmake --build build --parallel 3
       - name: Test Processor
         run: ctest --test-dir build --no-tests=error --output-on-failure
+
+  summary:
+    name: CI Summary
+    needs: [scope, windows, mac]
+    if: always()
+    runs-on: ubuntu-24.04
+    permissions: {}
+    timeout-minutes: 3
+    steps:
+      - name: Verify both platforms or an explicit documentation skip
+        env:
+          SCOPE: ${{ needs.scope.result }}
+          BUILD: ${{ needs.scope.outputs.build }}
+          WINDOWS: ${{ needs.windows.result }}
+          MAC: ${{ needs.mac.result }}
+        run: |
+          echo "Scope: $SCOPE · Build required: $BUILD · Windows: $WINDOWS · macOS: $MAC" | tee -a "$GITHUB_STEP_SUMMARY"
+          case "$SCOPE:$BUILD:$WINDOWS:$MAC" in
+            success:true:success:success|success:false:skipped:skipped) exit 0 ;;
+            *) exit 1 ;;
+          esac

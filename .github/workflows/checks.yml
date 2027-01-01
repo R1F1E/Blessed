@@ -2,6 +2,8 @@ name: Repository checks
 
 on:
   pull_request:
+    # Retargeting an existing PR to main raises edited, not synchronize.
+    types: [opened, edited, reopened, synchronize, ready_for_review]
   push:
     branches: [main]
   workflow_dispatch:
@@ -33,6 +35,7 @@ jobs:
         run: |
           python3 -m compileall -q Calibration Tests
           python3 .github/check_links.py
+          python3 .github/test_build_scope.py
       - name: Verify the embedded bank matches Calibration/Data
         run: |
           python3 -m venv "$RUNNER_TEMP/profiles"
