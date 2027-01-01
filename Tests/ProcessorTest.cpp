@@ -1,6 +1,7 @@
 #include "Amp.h"
 #include "PitchBoundTest.h"
 #include "AudioMemory.h"
+#include "CallbackProbe.h"
 #include "Spectrum.h"
 #include <chrono>
 #include <future>
@@ -2482,6 +2483,11 @@ int main (int argc, char** argv)
     try
     {
         juce::ScopedJuceInitialiser_GUI init;
+        if (argc == 2 && (juce::String (argv[1]) == "--callback-probe" || juce::String (argv[1]) == "--callback-noise"))
+        {
+            fjord::probe::run (juce::String (argv[1]) == "--callback-noise");
+            return 0;
+        }
         if (argc == 3 && juce::String (argv[1]) == "--presets")
         {
             checkFactoryPresets (juce::File::getCurrentWorkingDirectory().getChildFile (argv[2]));
