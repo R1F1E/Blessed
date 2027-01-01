@@ -16,6 +16,11 @@ inline float dbGain (float db) { return std::pow (10.0f, .05f * db); }
 inline float gainDb (float gain) { return 20 * std::log10 (std::max (1e-10f, gain)); }
 inline float mix (float a, float b, float w) { return a + w * (b - a); }
 
+float requestedPitchRatio (const Settings& v)
+{
+    return v[pitchOn] >= .5f ? std::exp2 (physical (whammy, v[whammy]) / 12) : 1.f;
+}
+
 using Blend = juce::SmoothedValue<float>;
 
 void setBlend (Blend& blend, float value, bool initial)
@@ -1148,7 +1153,12 @@ void Engine::render (Samples& io, const Settings& v, bool hostBypass, bool singl
     if (inputAdjustment.state.load() != InputAdjustment::idle)
         inputAdjustment.measure (io, rate, channelCount == 2 && v[stereo] < .5f);
     const bool wantSheep = v[voiceMode] >= .5f;
-    selectTiming (mode);
+    // A rapid reversal can ask the still-audible standard head to play
+    // another interval. Finish its fade before repurposing that head.
+    const bool finishFade = ! fresh && mode == Timing::standard && timing != mode
+                         && transition.isSmoothing() && current.standard() > 0.f
+                         && activePitch.started && activePitch.standardRatio != requestedPitchRatio (v);
+    if (! finishFade) selectTiming (mode);
     // Keep the shared history warm across fallback and the return fade.
     if (! monitoring && mode != Timing::standard)
     {
@@ -1218,7 +1228,10 @@ void Engine::render (Samples& io, const Settings& v, bool hostBypass, bool singl
     fresh = false;
     previous = v;
     for (int i = 0; i < io.getNumSamples(); i += chunkSize)
+    {
+        if (finishFade && ! transition.isSmoothing()) selectTiming (mode);
         processChunk (io, i, std::min (chunkSize, io.getNumSamples() - i), v);
+    }
     meters.compressionDb.store (runSheep && ! off ? sheep.reductionDb() : 0.f, std::memory_order_relaxed);
     outputFeed.push (io, channelCount);
     if (captureJob != 0)
@@ -1410,7 +1423,7 @@ void Engine::processWorm (int count, const Settings& v)
     if (timing != Timing::direct || weights[0].direct >= 1.f)
     {
         const bool shift = v[pitchOn] >= .5f;
-        activePitch.ratio = shift ? std::exp2 (physical (whammy, v[whammy]) / 12) : 1;
+        activePitch.ratio = requestedPitchRatio (v);
         const bool suppressBass = v[cleanse] > .5f && activePitch.ratio != 1;
         activePitch.lower = shift && ! suppressBass ? physical (thicken, v[thicken]) * .01f : 0;
         activePitch.parallel = v[parallel] >= .5f;
