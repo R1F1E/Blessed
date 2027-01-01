@@ -8,6 +8,7 @@
 #include "Doubler.h"
 #include <juce_dsp/juce_dsp.h>
 #include <atomic>
+#include <memory>
 #include <vector>
 
 namespace fjord
@@ -212,6 +213,7 @@ struct Calibration
     std::array<Coefficients, 101> octave {};
     std::array<Samples, filterCount> filters;
     double rate = 48000;
+    static std::shared_ptr<const Calibration> shared (double sampleRate);
     void read (double sr, bool includeImpulses = true);
     Coefficients cutFilter (int id, float position, double sampleRate) const;
     void load (Convolver&, int index) const;
@@ -286,7 +288,7 @@ private:
     void measureInput (int count);
     void processCabinetStage (Convolver&, juce::SmoothedValue<float>&, int count);
     void updateCab();
-    Calibration bank;
+    std::shared_ptr<const Calibration> calibration;
     juce::dsp::ConvolutionMessageQueue workQueue;
     Amplifier primary, secondary;
     AmpTone toneStack;
