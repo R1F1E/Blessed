@@ -10,6 +10,12 @@
 
 Low-latency monitoring has landed. Listen for discontinuities when changing pitch or switching the lower octave on a sustained note. Verify small buffers, host compensation and session recall before packaging. See the [release checklist](docs/releasing.md).
 
+### 原生 Intel Mac 验证 / Native Intel Mac validation
+
+[macOS 15 Intel 构建记录](https://github.com/R1F1E/Blessed/actions/runs/53166769002)中，双架构编译和预设测试通过，处理器测试报 `Shared band convolution mismatch`。相同源码在 Apple Silicon 本机和 Rosetta 下通过。发布 Intel 版前需在原生 Intel Mac 上复核 48/192 kHz 下的差异，确认原因并通过处理器测试。
+
+The universal build succeeded, but the processor comparison failed on a native Intel Mac. Reproduce it with the Intel option in **Build and test** before shipping an Intel build. A passing Rosetta test does not establish native Intel compatibility.
+
 ## 候选方向 / Ideas
 
 - 将插件格式验证接入自动化测试，先覆盖 VST3，再验证 macOS AU。Automate plug-in validation for VST3 and AU.
