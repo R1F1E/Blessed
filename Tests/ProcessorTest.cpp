@@ -3,8 +3,81 @@
 #include "Spectrum.h"
 #include <chrono>
 #include <iostream>
+#include <limits>
 #include <numeric>
 #include <stdexcept>
+
+namespace fjord
+{
+struct PitchSearchTest
+{
+    // Independent reference: no prefix sums, candidate pruning or early exits.
+    static void check()
+    {
+        juce::Random random (8031);
+        for (int rate : { 44100, 48000, 96000, 192000 })
+        {
+            PitchShifter p;
+            p.prepare (rate, juce::roundToInt (.0035 * rate));
+            const int n = p.window;
+            auto compare = [&] (int origin, int preview, bool up, int limit)
+            {
+                const int last = up ? std::min (limit, p.sinceAttack + p.lookahead) : limit - n;
+                const float* ref = p.windowAt (std::max (n - 1, preview + origin));
+                float least = std::numeric_limits<float>::max();
+                int expected = n;
+                for (int lag = n; lag <= last; ++lag)
+                {
+                    const float* other = p.windowAt (preview + lag);
+                    float error = 0;
+                    for (int j = 0; j < n; ++j)
+                    {
+                        const float d = ref[j] - other[j];
+                        error += d * d;
+                    }
+                    if (error < least)
+                    {
+                        least = error;
+                        expected = lag;
+                    }
+                }
+                if (p.findSplice ((float) origin, preview, up, limit) != expected - origin)
+                    throw std::runtime_error ("Pitch splice differs from exhaustive search at " + std::to_string (rate));
+            };
+
+            compare (0, p.lookahead, true, p.fastHistory); // silence
+            for (int pattern = 0; pattern < 3; ++pattern)
+            {
+                p.reset();
+                // Wrap the ring with the reference spanning the boundary.
+                for (int i = 0; i < p.mask + n / 2; ++i)
+                {
+                    const float noise = random.nextFloat() - .5f;
+                    p.store (pattern == 0 ? noise : pattern == 1 ? .2f * std::sin (.036f * i) + 1.e-5f * noise
+                                                                : .1f * i / p.mask);
+                }
+                compare (n - p.lookahead, p.lookahead, true, p.history);
+                compare (p.fastHistory - n + 1, 0, false, p.fastHistory);
+                p.sinceAttack = n / 2;
+                compare (0, p.lookahead, true, p.history);
+            }
+
+            // An exact periodic contour ties the seed at n+8 with n+3.
+            // Even the earlier, non-grid match must win.
+            p.reset();
+            double sum = 0;
+            for (size_t i = 0; i < p.keys.size(); ++i)
+            {
+                p.keys[i] = (float) (i % 5);
+                if (i < p.prefix.size()) p.prefix[i] = (sum += p.keys[i]);
+            }
+            p.cursor = p.mask;
+            compare ((n + 8) % 5, p.lookahead, true, p.fastHistory);
+        }
+        std::cout << "PASS Pitch splice agrees with exhaustive search, including wrap and ties\n";
+    }
+};
+}
 
 namespace
 {
@@ -1016,7 +1089,8 @@ void benchmark (int rate, int blockSize, int semitones, int channels = 2,
     std::cout << rate << " Hz, " << channels << "ch " << (singleJack ? "one jack " : "")
               << (sheep ? String ("Sheep all FX") : semitones ? "parallel " + String (semitones) : doubling ? String ("Double + Tone") : String ("default"))
               << " / " << blockSize << " frames: average " << total / timings.size() << " us, p99 "
-              << timings[timings.size() * 99 / 100] << " us, max " << timings.back()
+              << timings[timings.size() * 99 / 100] << " us, p99.9 " << timings[timings.size() * 999 / 1000]
+              << " us, max " << timings.back()
               << " us, budget " << budget << " us, late " << late << "/" << timings.size() << "\n";
 }
 
@@ -2230,6 +2304,9 @@ int main (int argc, char** argv)
             for (int blockSize : { 256, 512 }) benchmark (96000, blockSize, -5);
             benchmark (48000, 128, 0, 1);
             benchmark (48000, 64, -5);
+            for (int rate : { 48000, 96000 })
+                for (int shift : { -5, 7, 24 })
+                    benchmark (rate, 32, shift, 2, true);
             for (int shift : { 0, -5 }) benchmark (48000, 128, shift, 2, true);
             for (bool doubling : { false, true }) benchmark (48000, 64, 0, 2, true, doubling);
             for (bool single : { false, true }) benchmark (48000, 64, 0, 2, single, false, true);
@@ -2252,6 +2329,7 @@ int main (int argc, char** argv)
         checkDeviceMemory();
         checkGuitarInputs();
         checkMonitoring();
+        PitchSearchTest::check();
         checkLivePitch();
         checkHostedMonitoring();
         checkDouble();

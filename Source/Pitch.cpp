@@ -162,6 +162,7 @@ int PitchShifter::findSplice (float lag, int previewSamples, bool up, int search
     if (up) last = std::min (last, sinceAttack + lookahead);
     if (! up && origin <= last)
         return 0;
+    if (last < window) return window - origin;
 
     // Delay is relative to the latency-compensated output timeline. The
     // search itself only reads samples that have already arrived.
@@ -173,9 +174,86 @@ int PitchShifter::findSplice (float lag, int previewSamples, bool up, int search
     const auto first = prefixBefore (referenceDelay - q1) - referenceStart;
     const auto middle = prefixBefore (referenceDelay - q2) - referenceStart;
     const auto third = prefixBefore (referenceDelay - q3) - referenceStart;
-    float best = std::numeric_limits<float>::max();
+
+    const auto distance = [&] (const float* other, float best)
+    {
+        float error = 0;
+        int i = 0;
+        // The error can only increase. Check the cutoff every four terms
+        // while retaining the original order of the additions.
+        for (; i + 4 <= window && error <= best; i += 4)
+        {
+            for (int j = i; j < i + 4; ++j)
+            {
+                const float difference = reference[j] - other[j];
+                error += difference * difference;
+            }
+        }
+        for (; i < window && error <= best; ++i)
+        {
+            const float difference = reference[i] - other[i];
+            error += difference * difference;
+        }
+        return error;
+    };
+
+    const auto quarters = [&] (int delay, double start, double delta)
+    {
+        const double a = first - (prefixBefore (delay - q1) - start);
+        const double b = middle - (prefixBefore (delay - q2) - start);
+        const double c = third - (prefixBefore (delay - q3) - start);
+        return a * a + (b - a) * (b - a) + (c - b) * (c - b) + (delta - c) * (delta - c);
+    };
+
+    // With a long rising or falling contour, consecutive windows can
+    // each improve on the last. Seed the cutoff from every eighth lag,
+    // but only tighten it using the full ordered squared distance.
     int bestLag = window;
-    for (int candidate = window; candidate <= last; ++candidate)
+    float best = distance (windowAt (previewSamples + window), std::numeric_limits<float>::max());
+    if (best == 0) return bestLag - origin;
+    // The longest quarter gives a conservative Cauchy-Schwarz bound.
+    const double quarterLength = window - q3 + .05;
+    double least = (double) best * quarterLength;
+    for (int i = window + 8; i <= last; i += 8)
+    {
+        const int delay = previewSamples + i;
+        const double start = prefixBefore (delay);
+        const double delta = referenceSum - (prefixBefore (delay - window) - start);
+        const double bound = quarters (delay, start, delta);
+        if (bound < least)
+        {
+            least = bound;
+            bestLag = i;
+        }
+    }
+    if (bestLag != window)
+    {
+        const float error = distance (windowAt (previewSamples + bestLag), best);
+        if (error < best) best = error;
+        else bestLag = window;
+    }
+
+    // Independent lanes allow SIMD even without fast-math. Only discard
+    // clear losers. The original ordered sum still decides all close calls.
+    // Allow for rounding in both summation orders and flushed subnormals.
+    const float margin = 1.f + 4.f * window * std::numeric_limits<float>::epsilon();
+    const float floorError = window * std::numeric_limits<float>::min();
+    const auto exceeds = [&] (const float* other)
+    {
+        float sums[8] {};
+        for (int i = 0; i + 8 <= window; i += 8)
+            for (int j = 0; j < 8; ++j)
+            {
+                const float d = reference[i + j] - other[i + j];
+                sums[j] += d * d;
+            }
+        float sum = 0;
+        for (const auto x : sums) sum += x;
+        return sum > best * margin + floorError;
+    };
+
+    // Visit every lag, retaining the earliest candidate in an exact tie.
+    for (int candidate = window + 1; candidate <= last; ++candidate)
     {
         // Cauchy-Schwarz gives a lower bound on the full squared error.
         // Reject a candidate in constant time when it cannot win.
@@ -186,33 +264,11 @@ int PitchShifter::findSplice (float lag, int previewSamples, bool up, int search
 
         // Similar means can hide a poor match between opposite wave slopes.
         // Bound each quarter separately before doing a sample-by-sample scan.
-        // Use the longest interval as a common divisor, allowing for float
-        // summation error. The final comparison uses the full squared error.
-        const double a = first - (prefixBefore (delay - q1) - start);
-        const double b = middle - (prefixBefore (delay - q2) - start);
-        const double c = third - (prefixBefore (delay - q3) - start);
-        const double bound = a * a + (b - a) * (b - a) + (c - b) * (c - b) + (delta - c) * (delta - c);
-        if (bound > (double) best * (window - q3 + .05)) continue;
-
+        if (quarters (delay, start, delta) > (double) best * quarterLength) continue;
         const auto* other = windowAt (delay);
-        float error = 0;
-        int i = 0;
-        // The error can only increase. Check the cutoff every four terms
-        // while retaining the original order of the additions.
-        for (; i + 4 <= window && error < best; i += 4)
-        {
-            for (int j = i; j < i + 4; ++j)
-            {
-                const float difference = reference[j] - other[j];
-                error += difference * difference;
-            }
-        }
-        for (; i < window && error < best; ++i)
-        {
-            const float difference = reference[i] - other[i];
-            error += difference * difference;
-        }
-        if (error < best)
+        if (exceeds (other)) continue;
+        const float error = distance (other, best);
+        if (error < best || (error == best && candidate < bestLag))
         {
             best = error;
             bestLag = candidate;

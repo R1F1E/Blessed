@@ -42,6 +42,7 @@ public:
                                   bool preview, bool onset, bool fast);
 
 private:
+    friend struct PitchSearchTest;
     struct Head
     {
         void crossfadeTo (float position, int length);
