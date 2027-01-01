@@ -1,0 +1,51 @@
+name: Pull request
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+
+permissions: {}
+
+concurrency:
+  group: pr-title-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  title:
+    name: Title and category
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    # No checkout. Only this job can label PRs. Never evaluate title text as code.
+    permissions:
+      pull-requests: write
+    steps:
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const pr = context.payload.pull_request
+            const categories = {
+              feat: 'enhancement', fix: 'bug', perf: 'performance', docs: 'documentation',
+              refactor: 'maintenance', test: 'maintenance', build: 'maintenance',
+              ci: 'maintenance', chore: 'maintenance', style: 'maintenance', revert: 'maintenance'
+            }
+            const match = /^([a-z]+)(?:\(([a-z0-9][a-z0-9._/-]*)\))?(!)?: \S.*$/u.exec(pr.title)
+            if (!match || !Object.hasOwn(categories, match[1])) {
+              return core.setFailed('标题格式 / Title: fix(worm): 修复切换预设时的爆音 · ' +
+                'docs: Update install guide · ' + Object.keys(categories).join(', '))
+            }
+            if (pr.head.repo?.id !== pr.base.repo.id || pr.user.login === 'dependabot[bot]') return
+
+            const [, type, scope, breaking] = match
+            const wanted = [scope === 'deps' ? 'dependencies' : categories[type]]
+            if (breaking) wanted.push('breaking-change')
+            const issue = { ...context.repo, issue_number: pr.number }
+            const current = pr.labels.map(label => label.name)
+            const managed = new Set([...Object.values(categories), 'dependencies', 'breaking-change'])
+            for (const name of current) {
+              if (managed.has(name) && !wanted.includes(name)) {
+                await github.rest.issues.removeLabel({ ...issue, name })
+              }
+            }
+            if (wanted.some(name => !current.includes(name))) {
+              await github.rest.issues.addLabels({ ...issue, labels: wanted })
+            }

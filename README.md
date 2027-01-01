@@ -55,3 +55,9 @@ Blessed 采用 **C++17** 和 **JUCE 8.0.8**，向宿主公开 65 个参数。48 
 v1.5.4 通过了 **pluginval 严格度 10** 验证。与 v1.5.3 的 926 组 VST3 对照测试覆盖 7 种采样率，输出逐采样一致。
 
 [从源码编译](docs/development.md#编译) · [版本验证](docs/development.md#版本验证) · [实时性能](docs/development.md#实时性能) · [源码索引](docs/development.md#源码索引)
+
+## 反馈与参与
+
+[报告故障、建议功能或提问](https://github.com/R1F1E/Blessed/issues/new/choose) · [提交第一个 PR](CONTRIBUTING.md) · [构建状态](https://github.com/R1F1E/Blessed/actions/workflows/build.yml) · [安全报告](SECURITY.md)
+
+反馈爆音、延迟或预设恢复问题时，请附上版本、宿主或独立版、采样率、缓冲大小和最短复现步骤。能用内置预设复现的话，写出预设名就好。

@@ -67,3 +67,9 @@ Blessed exposes **65 host parameters**. Both modes report **371 samples (7.73 m
 Version 1.5.4 passed **pluginval at strictness level 10**. All 926 VST3 comparisons against version 1.5.3 produced sample-identical output across seven sample rates.
 
 [User guide in Chinese](docs/guide.md) · [Benchmarks and engineering notes in Chinese](docs/development.md) · [Source](Source/) · [Processor tests](Tests/ProcessorTest.cpp)
+
+## Feedback and contributions
+
+[Report a bug, suggest a feature or ask for help](https://github.com/R1F1E/Blessed/issues/new/choose) · [Open a PR](CONTRIBUTING.md#english) · [Build status](https://github.com/R1F1E/Blessed/actions/workflows/build.yml) · [Security](SECURITY.md#english)
+
+For audio glitches, latency or recall issues, include the version, host or standalone app, sample rate, buffer size and shortest steps to reproduce. A factory preset name helps us try the same sound.

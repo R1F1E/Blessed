@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 使用手册 / Player guide
+    url: https://github.com/R1F1E/Blessed/blob/main/docs/guide.md
+    about: 安装、输入路由、WORM 与 SHEEP、预设和音色匹配
+  - name: 构建与验证 / Development
+    url: https://github.com/R1F1E/Blessed/blob/main/docs/development.md
+    about: Build instructions, processor tests and performance measurements
+  - name: 安全问题 / Security
+    url: https://github.com/R1F1E/Blessed/security/policy
+    about: 请先阅读私下报告方式。Keep vulnerability details out of Issues.

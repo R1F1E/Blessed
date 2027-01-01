@@ -1,0 +1,65 @@
+name: Build and test
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'Source/**'
+      - 'Tests/**'
+      - 'Presets/**'
+      - 'packaging/**'
+      - 'CMake*'
+      - 'cmake/**'
+      - 'build.ps1'
+      - '.github/workflows/build.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'Source/**'
+      - 'Tests/**'
+      - 'Presets/**'
+      - 'packaging/**'
+      - 'CMake*'
+      - 'cmake/**'
+      - 'build.ps1'
+      - '.github/workflows/build.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Windows x64 · VST3 + Standalone
+    runs-on: windows-2022
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build Release and run Processor without the optional ASIO SDK
+        shell: pwsh
+        env:
+          CTEST_NO_TESTS_ACTION: error
+        run: ./build.ps1 -AmpOnly -Test
+
+  mac:
+    name: macOS · Release + Processor
+    runs-on: macos-15
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Configure Blessed
+        run: >-
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          -DFJORD_BUILD_LINK=OFF -DFJORD_TESTS=ON
+      - name: Build Release
+        run: cmake --build build --parallel 3
+      - name: Test Processor
+        run: ctest --test-dir build --no-tests=error --output-on-failure
