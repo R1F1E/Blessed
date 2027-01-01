@@ -2,6 +2,7 @@
 #include "AudioMemory.h"
 #include "Spectrum.h"
 #include <chrono>
+#include <future>
 #include <iostream>
 #include <numeric>
 #include <stdexcept>
@@ -15,6 +16,39 @@ void require (bool ok, const String& reason)
 {
     if (! ok)
         throw std::runtime_error (reason.toStdString());
+}
+
+void checkSharedCalibration()
+{
+    // Run before any prepared plug-in so the last-owner check is meaningful.
+    std::weak_ptr<const Calibration> last;
+    {
+        std::array<std::future<std::shared_ptr<const Calibration>>, 8> tasks;
+        for (auto& task : tasks)
+            task = std::async (std::launch::async, [] { return Calibration::shared (96000); });
+        const auto first = tasks.front().get();
+        for (size_t i = 1; i < tasks.size(); ++i)
+            require (tasks[i].get() == first, "Concurrent tracks loaded duplicate banks");
+        require (Calibration::shared (192000) == first, "Resampled capture was duplicated");
+        require (Calibration::shared (48000) != first, "Distinct captures were aliased");
+        int samples = 0;
+        for (const auto& ir : first->filters) samples += ir.getNumSamples();
+        require (first->rate == 96000 && samples > 0, "Missing shared impulse data");
+        std::cout << "PASS Eight concurrent tracks share " << samples * sizeof (float)
+                  << " bytes of 96 kHz impulse samples\n";
+        last = first;
+    }
+    require (last.expired(), "Unused calibration retained");
+
+    // Resetting an imported IR before prepare must not require a bank.
+    auto engine = std::make_unique<AmpProcessor>();
+    Samples ir (1, 8);
+    ir.clear();
+    ir.setSample (0, 0, 1.f);
+    engine->engine.setCab (std::move (ir), 48000);
+    engine->engine.useInternalCab();
+    engine->prepareToPlay (48000, 64);
+    require (engine->getLatencySamples() == 371, "Unprepared cabinet reset");
 }
 
 void checkRealFFT (int order, int activeSamples)
@@ -2119,6 +2153,7 @@ int main (int argc, char** argv)
             for (bool single : { false, true }) benchmark (48000, 64, 0, 2, single, false, true);
             return 0;
         }
+        checkSharedCalibration();
         auto plugin = std::make_unique<fjord::AmpProcessor>();
         require (plugin->getParameters().size() == controlCount && controlCount == 65, "Missing host parameters");
         for (int order : { 8, 9, 10, 11, 12 }) checkRealFFT (order, 1 << order);

@@ -1,5 +1,6 @@
 #include "Engine.h"
 #include <BinaryData.h>
+#include <mutex>
 #include <numeric>
 #include <cstring>
 #if JUCE_INTEL && JUCE_64BIT
@@ -10,6 +11,16 @@ namespace fjord
 {
 namespace
 {
+constexpr std::array<double, 4> rates { 44100, 48000, 88200, 96000 };
+
+size_t calibrationIndex (double sampleRate)
+{
+    return (size_t) (std::min_element (rates.begin(), rates.end(), [sampleRate] (double a, double b)
+    {
+        return std::abs (a - sampleRate) < std::abs (b - sampleRate);
+    }) - rates.begin());
+}
+
 constexpr auto pi = juce::MathConstants<double>::pi;
 inline float dbGain (float db) { return std::pow (10.0f, .05f * db); }
 inline float gainDb (float gain) { return 20 * std::log10 (std::max (1e-10f, gain)); }
@@ -124,13 +135,29 @@ Coefficients Calibration::cutFilter (int id, float position, double sampleRate) 
                               : butterworth (physical (id, position), sampleRate, id == loCut);
 }
 
+std::shared_ptr<const Calibration> Calibration::shared (double sampleRate)
+{
+    // Only prepare() acquires a bank. Never copy a shared_ptr in render().
+    // Distinct host rates may select the same embedded capture. Resampling
+    // and every mutable delay line still belong to the individual instance.
+    struct Slot
+    {
+        std::mutex mutex;
+        std::weak_ptr<const Calibration> bank;
+    };
+    static std::array<Slot, rates.size()> slots;
+    auto& slot = slots[calibrationIndex (sampleRate)];
+    const std::lock_guard<std::mutex> guard (slot.mutex);
+    if (auto existing = slot.bank.lock()) return existing;
+    auto next = std::make_shared<Calibration>();
+    next->read (sampleRate);
+    slot.bank = next;
+    return next;
+}
+
 void Calibration::read (double sr, bool includeImpulses)
 {
-    constexpr double rates[] { 44100, 48000, 88200, 96000 };
-    rate = *std::min_element (std::begin (rates), std::end (rates), [sr] (double a, double b)
-    {
-        return std::abs (a - sr) < std::abs (b - sr);
-    });
+    rate = rates[calibrationIndex (sr)];
     juce::MemoryInputStream data (BinaryData::Profiles_bin, BinaryData::Profiles_binSize, false);
     for (auto r : rates)
     {
@@ -862,7 +889,13 @@ void Engine::useInternalCab()
     if (irRate == 0) return;
     irRate = queuedRate = 0;
     customIR = {};
-    queuedIR = bank.filters[Calibration::cab];
+    if (! calibration)
+    {
+        queuedIR = {};
+        cabPending.store (false);
+        return; // The first prepare() loads the internal cabinet.
+    }
+    queuedIR = calibration->filters[Calibration::cab];
     cabPending.store (true);
 }
 
@@ -872,7 +905,7 @@ void Engine::updateCab()
     const juce::SpinLock::ScopedTryLockType lock (cabLock);
     if (! lock.isLocked()) return;
     const bool custom = queuedRate > 0;
-    cabinet.loadImpulseResponse (std::move (queuedIR), custom ? queuedRate : bank.rate,
+    cabinet.loadImpulseResponse (std::move (queuedIR), custom ? queuedRate : calibration->rate,
                                   custom ? Convolver::Stereo::yes : Convolver::Stereo::no,
                                   Convolver::Trim::no,
                                   custom ? Convolver::Normalise::yes : Convolver::Normalise::no);
@@ -953,7 +986,8 @@ int Engine::prepare (double sr, int channels, bool monitor, bool live)
     driveScale.reset (rate, .008);
     for (auto* blend : { &ampMix, &cabMix, &loFiMix, &outputMix, &dirtMix })
         blend->reset (rate, .008);
-    bank.read (rate);
+    const auto captured = Calibration::shared (rate);
+    const auto& bank = *captured;
     const int ampLatency = juce::roundToInt (3 * rate / bank.rate) + 2 * OversampledClip::radius;
     latencySamples = 11 + std::max (ampLatency, juce::roundToInt (rate * .0075));
     const int lookahead = latencySamples - 11 - ampLatency;
@@ -980,6 +1014,7 @@ int Engine::prepare (double sr, int channels, bool monitor, bool live)
     bank.load (radio, Calibration::loFi);
     {
         const juce::SpinLock::ScopedLockType lock (cabLock);
+        calibration = captured;
         if (irRate > 0)
             cabinet.loadImpulseResponse (Samples (customIR), irRate, Convolver::Stereo::yes,
                                           Convolver::Trim::no, Convolver::Normalise::yes);
@@ -1055,6 +1090,7 @@ void Engine::reset()
 
 void Engine::setFilters (const Settings& v, bool first)
 {
+    const auto& bank = *calibration;
     const float target = bank.driveGain[(size_t) physical (drive, v[drive])];
     if (first) driveScale.setCurrentAndTargetValue (target);
     else driveScale.setTargetValue (target);
@@ -1480,6 +1516,7 @@ void Engine::processWorm (int count, const Settings& v)
         // One control trajectory for both channels and both independent amps.
         for (int i = 0; i < count; ++i) driveRamp[(size_t) i] = driveScale.getNextValue();
         const auto frames = toneStack.render (toneFrames.data(), count);
+        const auto& bank = *calibration;
         primary.process (main, count, bank, driveRamp.data(), inputVoices, toneStack, frames);
         if (parallelVoice)
         {
