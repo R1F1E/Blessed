@@ -84,7 +84,7 @@ cd Blessed
 
 The script runs the processor tests and produces `Release/Blessed.exe`. The installable plug-in bundle is at `build/FjordAmp_artefacts/Release/VST3/Blessed.vst3`.
 
-Blessed exposes **65 host parameters**. In 1.5.6, **Low Latency** is on by default in the standalone app and available per instance in the AU and VST3 footer. Older projects retain standard compensation. At 48 kHz, normal playing drops from **371 samples (7.73 ms)** to **59 samples (1.23 ms)**. WORM restores standard timing when transposing or adding the lower octave. Hardware, driver buffers and the host add to monitoring latency.
+Blessed exposes **65 host parameters**. In this development build, **Low Latency** is on by default in the standalone app and available per instance in the AU and VST3 footer. At 48 kHz, normal playing, downward shifts and THICKEN alone use **59 samples (1.23 ms)** of base delay. Upward shifts use **190 samples (3.96 ms)**. Turn it off for fixed compensation of **371 samples (7.73 ms)**. Shifted attacks depend on the interval and input. Hardware, driver buffers and the host add to monitoring latency.
 
 Version 1.5.4 passed **pluginval at strictness level 10**. All 926 VST3 comparisons against version 1.5.3 produced sample-identical output across seven sample rates.
 

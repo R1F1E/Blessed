@@ -110,13 +110,15 @@ AmpProcessor::AmpProcessor() : liveEnabled (standalone())
     }
 }
 
-bool AmpProcessor::useShortDelay (const Settings& v) const
+Engine::Timing AmpProcessor::timingFor (const Settings& v) const
 {
-    if (! lowLatency()) return false;
-    // Pitch power defaults to on even at unison. Only an audible shifted
-    // voice needs the original lookahead. SHEEP never runs the pitch module.
-    return v[voiceMode] >= .5f || v[pitchOn] < .5f
-        || (physical (whammy, v[whammy]) == 0 && physical (thicken, v[thicken]) == 0);
+    using Timing = Engine::Timing;
+    if (! lowLatency()) return Timing::standard;
+    if (v[voiceMode] >= .5f || v[pitchOn] < .5f) return Timing::direct;
+    const auto interval = physical (whammy, v[whammy]);
+    if (interval > 0) return Timing::up;
+    if (interval < 0 || physical (thicken, v[thicken]) > 0) return Timing::down;
+    return Timing::direct;
 }
 
 void AmpProcessor::setLowLatency (bool enabled)
@@ -139,7 +141,7 @@ void AmpProcessor::setLowLatency (bool enabled)
 
 void AmpProcessor::refreshHostLatency()
 {
-    const auto delay = engine.publishLatency (useShortDelay (parameterValues()));
+    const auto delay = engine.publishLatency (timingFor (parameterValues()));
     if (delay > 0 && delay != getLatencySamples()) setLatencySamples (delay);
 }
 
@@ -156,7 +158,7 @@ void AmpProcessor::prepareToPlay (double sr, int)
     stereoOutput.store (getTotalNumOutputChannels() == 2);
     ++uiRevision;
     setLatencySamples (engine.prepare (sr, getTotalNumOutputChannels(), standalone() || lowLatency(),
-                                       useShortDelay (parameterValues())));
+                                       timingFor (parameterValues())));
 }
 
 void AmpProcessor::reset()
@@ -203,7 +205,7 @@ void AmpProcessor::render (Samples& buffer, bool hostBypass)
     ScopedNoDenormals guard;
     auto values = parameterValues();
     const bool singleDI = routeMonoInput (buffer, values);
-    engine.render (buffer, values, hostBypass, singleDI, useShortDelay (values));
+    engine.render (buffer, values, hostBypass, singleDI, timingFor (values));
 }
 
 Settings AmpProcessor::parameterValues() const

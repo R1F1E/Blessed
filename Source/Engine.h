@@ -246,11 +246,12 @@ class Engine
 {
 public:
     Engine();
-    int prepare (double sr, int channels, bool monitor, bool live);
-    int publishLatency (bool live);
+    enum class Timing { standard, direct, down, up };
+    int prepare (double sr, int channels, bool monitor, Timing);
+    int publishLatency (Timing);
     int monitoringLatency() const { return monitorSamples.load (std::memory_order_relaxed); }
     void reset();
-    void render (Samples& io, const Settings& values, bool hostBypass, bool singleDI, bool live);
+    void render (Samples& io, const Settings& values, bool hostBypass, bool singleDI, Timing);
     void setCab (Samples&& impulse, double rate);
     void useInternalCab();
 
@@ -265,7 +266,7 @@ private:
         Shaper shape;
         VoiceGate noiseGate;
         PitchTrigger trigger;
-        PitchShifter pitch, upward;
+        PitchShifter pitch, upward, livePitch;
         CutFilter thickenLP;
         std::array<CutFilter, 2> cuts;
         std::array<ToneSection, profileBands> match, postMatch;
@@ -274,7 +275,6 @@ private:
         int dirtCursor = 0, octaveCursor = 0;
         std::vector<float> directDelay, ampDelay, lookAhead;
         int directCursor = 0, ampCursor = 0, readIndex = 0;
-        float delayInput (float x, int advance, float live);
     };
 
     void resetWorm();
@@ -302,13 +302,25 @@ private:
     bool monitoring = false;
     struct PitchMix
     {
-        float ratio = 1, lower = 0;
-        bool parallel = false;
+        float ratio = 1, standardRatio = 1, lower = 0;
+        bool parallel = false, started = false, liveUpUnison = false;
     } activePitch;
-    int latencySamples = 0, liveAdvance = 0;
+    juce::SmoothedValue<float> upperGain, octaveGain;
+    std::array<float, chunkSize> upperRamp {}, octaveRamp {};
+    int latencySamples = 0, liveAdvance = 0, upAdvance = 0;
+    struct Mix
+    {
+        float direct = 0, down = 0, up = 0;
+        float standard() const { return std::max (0.f, 1.f - (direct + down + up)); }
+    };
+    Timing timing = Timing::standard;
+    Mix from, target, current;
+    void selectTiming (Timing);
+    Mix nextMix();
+    float delayInput (Voice&, float, Mix);
     std::atomic<int> monitorSamples { 0 };
-    juce::SmoothedValue<float> liveBlend;
-    std::array<float, chunkSize> liveRamp {};
+    juce::SmoothedValue<float> transition;
+    std::array<Mix, chunkSize> weights {};
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> driveScale { 1.f };
     juce::SmoothedValue<float> ampMix, cabMix, loFiMix, outputMix, dirtMix;
     juce::SmoothedValue<float> diMix, referenceMix, sheepMix;

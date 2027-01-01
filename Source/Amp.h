@@ -15,7 +15,7 @@ public:
     void selectInputSource (InputSource);
     bool lowLatency() const { return liveEnabled.load(); }
     void setLowLatency (bool enabled);
-    bool useShortDelay (const Settings&) const;
+    Engine::Timing timingFor (const Settings&) const;
     bool hasSingleInput() const { return singleInput.load(); }
     bool hasStereoOutput() const { return stereoOutput.load(); }
     // Owned by the standalone application and accessed on the message thread.
