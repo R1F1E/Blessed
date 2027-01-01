@@ -169,6 +169,8 @@ void checkStereoAmpSplit()
     {
         shared.reset();
         independent.reset();
+        // Split once with each of the two tail spectra active.
+        const int splitBlock = pass == 0 ? 180 : 183;
         // Both first samples saturate identically, but different input
         // values force the reference to run both channels from the start.
         for (int n = 0; n < 360; ++n)
@@ -179,7 +181,7 @@ void checkStereoAmpSplit()
             {
                 const bool initial = n == 0 && i == 0;
                 const float sample = initial ? 3.f / bank.inputSaturation : random.nextFloat() * .1f - .05f;
-                const float other = n == 180 && i == 16 ? -.25f : sample;
+                const float other = n == splitBlock && i == 16 ? -.25f : sample;
                 actual.setSample (0, i, sample);
                 actual.setSample (1, i, other);
                 expected.setSample (0, i, sample);
@@ -948,7 +950,6 @@ void benchmark (int rate, int blockSize, int semitones, int channels = 2,
     }
     // Each position in the amp's 128-frame cycle gets its own median.
     // A periodic hotspot can hide in an otherwise healthy mean.
-
     if (blockSize == 32 || blockSize == 64)
     {
         const int period = AmpConvolution::block / blockSize;
@@ -965,6 +966,8 @@ void benchmark (int rate, int blockSize, int semitones, int channels = 2,
         std::cout << phases << "\n";
     }
     std::sort (timings.begin(), timings.end());
+    if (blockSize == 32 || blockSize == 64)
+        std::cout << "Cycle p99.9 " << timings[timings.size() * 999 / 1000] << " us\n";
     const auto total = std::accumulate (timings.begin(), timings.end(), 0.);
     const double budget = 1.e6 * blockSize / rate;
     const auto late = timings.end() - std::upper_bound (timings.begin(), timings.end(), budget);
