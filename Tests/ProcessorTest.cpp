@@ -1801,8 +1801,45 @@ void checkSheep()
     std::cout << "PASS Aligned mode changes, rapid reversals and silent reactivation\n";
 }
 
+void checkHiddenCapture()
+{
+    struct Listener final : AudioProcessorListener
+    {
+        int changes = 0;
+        void audioProcessorParameterChanged (AudioProcessor*, int, float) override {}
+        void audioProcessorChanged (AudioProcessor*, const ChangeDetails& details) override
+        {
+            if (details.nonParameterStateChanged) ++changes;
+        }
+    } listener;
+    AudioProcessor::setTypeOfNextNewPlugin (AudioProcessor::wrapperType_VST3);
+    auto plugin = std::make_unique<AmpProcessor>();
+    AudioProcessor::setTypeOfNextNewPlugin (AudioProcessor::wrapperType_Undefined);
+    plugin->prepareToPlay (48000, 512);
+    std::unique_ptr<AudioProcessorEditor> editor (plugin->createEditor());
+    auto* panel = editor->getChildComponent (0);
+    auto& feed = plugin->engine.outputFeed;
+    panel->setVisible (false);
+    for (int i = 0; i < 60 && feed.enabled.load(); ++i)
+        MessageManager::getInstance()->runDispatchLoopUntil (20);
+    require (! feed.enabled.load(), "Hidden editor still requesting spectrum audio");
+    plugin->addListener (&listener);
+    plugin->learnTone();
+    feedTone (*plugin, 5, .1f, 110);
+    for (int i = 0; i < 60 && listener.changes == 0; ++i)
+        MessageManager::getInstance()->runDispatchLoopUntil (20);
+    require (listener.changes == 1 && plugin->engine.capture.readProfile().learned,
+             "Hidden editor lost learned profile notification");
+    panel->setVisible (true);
+    for (int i = 0; i < 60 && ! feed.enabled.load(); ++i)
+        MessageManager::getInstance()->runDispatchLoopUntil (20);
+    plugin->removeListener (&listener);
+    require (feed.enabled.load() && listener.changes == 1, "Resume duplicated or lost capture state");
+}
+
 void checkEditor()
 {
+    checkHiddenCapture();
     auto plugin = std::make_unique<AmpProcessor>();
     plugin->prepareToPlay (48000, 128);
     std::unique_ptr<AudioProcessorEditor> editor (plugin->createEditor());
