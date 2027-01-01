@@ -25,7 +25,8 @@ AmpConvolution::~AmpConvolution() = default;
 #endif
 
 #if BLESSED_AVX2
-__declspec(noinline) static void accumulateWide (float* re, float* im, const float* inputRe, const float* inputIm,
+__declspec(noinline) static void accumulateWide (float* re, float* im, const float* baseRe, const float* baseIm,
+                                                const float* inputRe, const float* inputIm,
                                                 const float* filterRe, const float* filterIm, size_t bins) noexcept
 {
     for (size_t k = 0; k < bins; k += 8)
@@ -34,40 +35,44 @@ __declspec(noinline) static void accumulateWide (float* re, float* im, const flo
         const auto b = _mm256_load_ps (inputIm + k);
         const auto c = _mm256_load_ps (filterRe + k);
         const auto d = _mm256_load_ps (filterIm + k);
-        const auto r = _mm256_add_ps (_mm256_load_ps (re + k), _mm256_mul_ps (a, c));
-        const auto i = _mm256_add_ps (_mm256_load_ps (im + k), _mm256_mul_ps (a, d));
+        const auto r = _mm256_add_ps (_mm256_load_ps (baseRe + k), _mm256_mul_ps (a, c));
+        const auto i = _mm256_add_ps (_mm256_load_ps (baseIm + k), _mm256_mul_ps (a, d));
         _mm256_store_ps (re + k, _mm256_sub_ps (r, _mm256_mul_ps (b, d)));
         _mm256_store_ps (im + k, _mm256_add_ps (i, _mm256_mul_ps (b, c)));
     }
 }
 #endif
 
-void AmpConvolution::Spectrum::accumulate (const Spectrum& input, const Spectrum& filter)
+void AmpConvolution::Spectrum::addProduct (const Spectrum& base, const Spectrum& input, const Spectrum& filter)
 {
     // Preserve the multiply/add order of the calibrated JUCE convolution.
-    // Touch each accumulator once per partition.
-    nyquist += input.nyquist * filter.nyquist;
+    // The tail accumulates in place. The head writes a separate spectrum
+    // for the inverse FFT without first copying the entire cached tail.
+    nyquist = base.nyquist + input.nyquist * filter.nyquist;
    #if BLESSED_AVX2
     if (hasAvx2)
-        return accumulateWide (real.data(), imag.data(), input.real.data(), input.imag.data(),
-                               filter.real.data(), filter.imag.data(), bins);
+        return accumulateWide (real.data(), imag.data(), base.real.data(), base.imag.data(),
+                               input.real.data(), input.imag.data(), filter.real.data(), filter.imag.data(), bins);
    #endif
    #if JUCE_USE_SIMD
     using Vec = juce::dsp::SIMDRegister<float>;
+   #if JUCE_MAC && JUCE_ARM
+    #pragma clang loop unroll_count(4)
+   #endif
     for (size_t k = 0; k < bins; k += Vec::size())
     {
         const auto a = Vec::fromRawArray (input.real.data() + k);
         const auto b = Vec::fromRawArray (input.imag.data() + k);
         const auto c = Vec::fromRawArray (filter.real.data() + k);
         const auto d = Vec::fromRawArray (filter.imag.data() + k);
-        (Vec::fromRawArray (real.data() + k) + a * c - b * d).copyToRawArray (real.data() + k);
-        (Vec::fromRawArray (imag.data() + k) + a * d + b * c).copyToRawArray (imag.data() + k);
+        (Vec::fromRawArray (base.real.data() + k) + a * c - b * d).copyToRawArray (real.data() + k);
+        (Vec::fromRawArray (base.imag.data() + k) + a * d + b * c).copyToRawArray (imag.data() + k);
     }
    #else
     for (size_t k = 0; k < bins; ++k)
     {
-        real[k] = real[k] + input.real[k] * filter.real[k] - input.imag[k] * filter.imag[k];
-        imag[k] = imag[k] + input.real[k] * filter.imag[k] + input.imag[k] * filter.real[k];
+        real[k] = base.real[k] + input.real[k] * filter.real[k] - input.imag[k] * filter.imag[k];
+        imag[k] = base.imag[k] + input.real[k] * filter.imag[k] + input.imag[k] * filter.real[k];
     }
    #endif
 }
@@ -119,8 +124,20 @@ void AmpConvolution::forward (const float* input, int count, Spectrum& result)
    #endif
 }
 
-void AmpConvolution::inverse (const Spectrum& data)
+void AmpConvolution::inverse (Spectrum& data, int start, int end)
 {
+   #if JUCE_MAC
+    // Write directly from the accumulated split spectrum to interleaved
+    // time samples. Keep stride 2 on output for the calibrated rounding.
+    data.imag[0] = data.nyquist;
+    DSPSplitComplex source { data.real.data(), data.imag.data() };
+    DSPSplitComplex dest { work.data(), work.data() + 1 };
+    vDSP_fft_zrop (fft->plan, &source, 1, &dest, 2, order, kFFTDirection_Inverse);
+    // Only the last sub-block commits the overlap for the next block.
+    const int limit = end == block ? size : end;
+    for (int i = start; i < limit; ++i) work[(size_t) i] /= size;
+   #else
+    juce::ignoreUnused (start, end);
    #if JUCE_INTEL && JUCE_64BIT
     for (size_t k = 0; k < bins; k += 4)
     {
@@ -136,12 +153,6 @@ void AmpConvolution::inverse (const Spectrum& data)
         work[2 * k + 1] = data.imag[k];
     }
    #endif
-   #if JUCE_MAC
-    work[1] = data.nyquist;
-    DSPSplitComplex split { work.data(), work.data() + 1 };
-    vDSP_fft_zrip (fft->plan, &split, 2, order, kFFTDirection_Inverse);
-    for (auto& x : work) x /= size;
-   #else
     work[size] = data.nyquist;
     work[size + 1] = 0;
     fft.performRealOnlyInverseTransform (work.data());
@@ -205,7 +216,7 @@ void AmpConvolution::reset()
     {
         // A bypass or routing change may reset us on the audio thread.
         // Invalidate older blocks without clearing a long response in place.
-        lane.current = lane.validBlocks = 0;
+        lane.current = lane.validBlocks = lane.activeTail = 0;
         lane.pendingCount = lane.flushFrames = 0;
         lane.pending.fill (0.f);
         std::fill (lane.returns.begin(), lane.returns.end(), Return {});
@@ -219,6 +230,7 @@ void AmpConvolution::splitStereo()
     const auto& left = lanes[0];
     auto& right = lanes[1];
     right.current = left.current;
+    right.activeTail = left.activeTail;
     right.validBlocks = left.validBlocks;
     right.flushFrames = left.flushFrames;
     right.pendingCount = left.pendingCount;
@@ -262,23 +274,33 @@ void AmpConvolution::process (const Buffer& input, int count, int channels, std:
             {
                 const auto& kernel = (*kernels)[band];
                 auto& result = lane.returns[band];
-                // Only the first partition depends on the unfinished block.
-                // Cache the rest once per 128 input frames even at 32/64 frames.
-                if (start == 0)
+                // Prepare the next block's delayed response incrementally.
+                // Partition p begins 3*p blocks back, so even its newest input
+                // is already complete. Keep the original accumulation order.
+                constexpr size_t stride = partition / block;
+                static_assert (stride >= 2);
+                const size_t parts = std::min (kernel.size() - 1, (lane.validBlocks + 1) / stride);
+                // The cabinet also updates its history at the beginning of
+                // each 128-frame cycle. Leave the first 32 frames lighter.
+                const auto progress = [parts] (int frames)
                 {
-                    result.tail = {};
-                    size_t past = lane.current;
-                    const size_t parts = std::min (kernel.size(), 1 + lane.validBlocks / (partition / block));
-                    for (size_t part = 1; part < parts; ++part)
-                    {
-                        past += partition / block;
-                        if (past >= lane.history.size()) past -= lane.history.size();
-                        result.tail.accumulate (lane.history[past], kernel[part]);
-                    }
+                    constexpr int reserve = block / 4;
+                    return parts * (size_t) std::max (0, frames - reserve) / (block - reserve);
+                };
+                const size_t first = progress (start);
+                const size_t end = progress (lane.pendingCount);
+                auto& next = result.tails[1 - lane.activeTail];
+                if (start == 0) next = {};
+                for (size_t i = first; i < end; ++i)
+                {
+                    size_t past = lane.current + (i + 1) * stride - 1;
+                    if (past >= lane.history.size()) past -= lane.history.size();
+                    next.addProduct (next, lane.history[past], kernel[i + 1]);
                 }
-                auto sum = result.tail;
-                sum.accumulate (now, kernel.front());
-                inverse (sum);
+
+                Spectrum sum;
+                sum.addProduct (result.tails[lane.activeTail], now, kernel.front());
+                inverse (sum, start, lane.pendingCount);
                 auto* out = outputs.begin()[band]->getWritePointer (ch, offset);
                 juce::FloatVectorOperations::add (out, work.data() + start, result.overlap.data() + start, n);
                 if (lane.pendingCount == block)
@@ -291,6 +313,7 @@ void AmpConvolution::process (const Buffer& input, int count, int channels, std:
             {
                 if (mirrorHistory) lanes[1].history[lane.current] = now;
                 lane.pendingCount = 0;
+                lane.activeTail = 1 - lane.activeTail;
                 lane.validBlocks = std::min (lane.validBlocks + 1, lane.history.size() - 1);
                 lane.current = lane.current == 0 ? lane.history.size() - 1 : lane.current - 1;
             }

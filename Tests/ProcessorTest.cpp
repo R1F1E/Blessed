@@ -102,6 +102,54 @@ void checkAmpConvolution()
     std::cout << "PASS Shared amp transforms against independent convolvers at 48/192 kHz\n";
 }
 
+void checkAmpTailSchedule()
+{
+    // An independent time-domain oracle for the first and last sample of
+    // delayed partitions, including the exact boundary of the ring buffer.
+    constexpr int taps[] { 0, 127, 128, 383, 384, 385, 767, 768, 1152, 3071, 3072 };
+    Samples impulse (1, 3073);
+    impulse.clear();
+    for (size_t k = 0; k < std::size (taps); ++k)
+        impulse.setSample (0, taps[k], k % 2 == 0 ? .125f : -.125f);
+
+    AmpConvolution effect;
+    effect.prepare (48000., { 48000., chunkSize, 1 }, { &impulse });
+    Samples audio (1, chunkSize);
+    Random noise (3759);
+    constexpr int irregular[] { 31, 1, 65, 127, 32, 96, 3, 64, 128 };
+    for (const int fixed : { 32, 64, 0 })
+    {
+        effect.reset();
+        std::array<float, 18000> input {};
+        for (int i = 0; i < (int) input.size(); ++i)
+            if (i < 5903 || i >= 10671) input[(size_t) i] = noise.nextFloat() - .5f;
+
+        int origin = 0;
+        for (int pos = 0, step = 0; pos < (int) input.size(); ++step)
+        {
+            if (pos == 14415)
+            {
+                effect.reset();
+                origin = pos;
+            }
+            const int limit = pos < 14415 ? 14415 : (int) input.size();
+            const int count = std::min (limit - pos, fixed ? fixed : irregular[(size_t) step % std::size (irregular)]);
+            audio.copyFrom (0, 0, input.data() + pos, count);
+            effect.process (audio, count, 1, { &audio });
+            for (int i = 0; i < count; ++i)
+            {
+                float expected = 0;
+                for (int tap : taps)
+                    if (pos + i - tap >= origin)
+                        expected += input[(size_t) (pos + i - tap)] * impulse.getSample (0, tap);
+                require (std::abs (audio.getSample (0, i) - expected) < 1.e-6f, "Scheduled amp tail mismatch");
+            }
+            pos += count;
+        }
+    }
+    std::cout << "PASS Amp tail timing at 32/64 and irregular sizes, including silence, wrap and reset\n";
+}
+
 void checkStereoAmpSplit()
 {
     Calibration bank;
@@ -886,6 +934,7 @@ void benchmark (int rate, int blockSize, int semitones, int channels = 2,
     MidiBuffer midi;
     Random random (5001);
     std::vector<double> timings;
+    timings.reserve ((size_t) (rate * 4 / blockSize + 1));
     for (int start = 0; start < rate * 4; start += blockSize)
     {
         for (int ch = 0; ch < channels; ++ch)
@@ -896,6 +945,24 @@ void benchmark (int rate, int blockSize, int semitones, int channels = 2,
         const auto end = Clock::now();
         if (start >= rate)
             timings.push_back (std::chrono::duration<double, std::micro> (end - begin).count());
+    }
+    // Each position in the amp's 128-frame cycle gets its own median.
+    // A periodic hotspot can hide in an otherwise healthy mean.
+
+    if (blockSize == 32 || blockSize == 64)
+    {
+        const int period = AmpConvolution::block / blockSize;
+        const int first = (rate + blockSize - 1) / blockSize;
+        String phases = "128-frame cycle medians (us)";
+        for (int phase = 0; phase < period; ++phase)
+        {
+            std::vector<double> group;
+            for (size_t i = (size_t) ((phase + period - first % period) % period); i < timings.size(); i += (size_t) period)
+                group.push_back (timings[i]);
+            std::sort (group.begin(), group.end());
+            phases += " " + String (group[group.size() / 2], 2);
+        }
+        std::cout << phases << "\n";
     }
     std::sort (timings.begin(), timings.end());
     const auto total = std::accumulate (timings.begin(), timings.end(), 0.);
@@ -2107,6 +2174,13 @@ int main (int argc, char** argv)
             panelPreview (juce::File::getCurrentWorkingDirectory().getChildFile (argv[2]), argc, argv);
             return 0;
         }
+        if (argc > 1 && juce::String (argv[1]) == "--amp-cycle")
+        {
+            for (int rate : { 48000, 96000 })
+                for (int frames : { 32, 64 })
+                    for (int shift : { 0, -5 }) benchmark (rate, frames, shift, 2, true);
+            return 0;
+        }
         if (argc > 1 && juce::String (argv[1]) == "--benchmark")
         {
             for (int rate : { 48000, 96000 })
@@ -2124,6 +2198,7 @@ int main (int argc, char** argv)
         for (int order : { 8, 9, 10, 11, 12 }) checkRealFFT (order, 1 << order);
         for (int length : { 0, 64, 128, 129 }) checkRealFFT (9, length);
         checkAmpConvolution();
+        checkAmpTailSchedule();
         checkStereoAmpSplit();
         checkAnalysis (*plugin);
         checkState (*plugin);
