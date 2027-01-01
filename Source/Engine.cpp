@@ -104,12 +104,28 @@ inline float softClip (float x)
     return u * (1 - .25f * std::abs (u));
 }
 
-void convolve (Convolver& effect, Samples& audio, int count, int channels)
+#if JUCE_MAC
+// Keep the zero-latency head small. Long cabinet tails use a larger FFT
+// only once per 512 samples, independent of the host block size.
+constexpr int cabinetBlock = 64;
+constexpr int cabinetHead = 512;
+#else
+// Windows x64 has a specialised 512-point inverse FFT. A smaller head
+// would route both transforms through the generic JUCE fallback.
+constexpr int cabinetBlock = chunkSize;
+constexpr int cabinetHead = 0;
+#endif
+
+void convolve (Convolver& effect, Samples& audio, int count, int channels, int maxBlock)
 {
     auto block = juce::dsp::AudioBlock<float> (audio).getSubsetChannelBlock (0, (size_t) channels)
                                                    .getSubBlock (0, (size_t) count);
-    juce::dsp::ProcessContextReplacing<float> context (block);
-    effect.process (context);
+    for (int start = 0; start < count; start += maxBlock)
+    {
+        auto part = block.getSubBlock ((size_t) start, (size_t) std::min (count - start, maxBlock));
+        juce::dsp::ProcessContextReplacing<float> context (part);
+        effect.process (context);
+    }
 }
 
 void peakHold (std::atomic<float>& level, float peak)
@@ -872,7 +888,7 @@ void Amplifier::process (Samples& buffer, int count, const Calibration& bank, co
 }
 
 Engine::Engine()
-    : workQueue (512), cabinet (workQueue), radio (workQueue)
+    : workQueue (512), cabinet (Convolver::NonUniform { cabinetHead }, workQueue), radio (workQueue)
 {
     // Build the periodic DI window once, outside the real-time callback.
     for (int i = 0; i < captureSize; ++i)
@@ -1038,7 +1054,7 @@ int Engine::prepare (double sr, int channels, bool monitor, Timing mode)
     primary.prepare (bank, spec);
     secondary.prepare (bank, spec, &primary);
     lowDirt.prepare (bank.rate, spec, { &bank.filters[Calibration::lowDirt] });
-    cabinet.prepare (spec);
+    cabinet.prepare ({ rate, cabinetBlock, spec.numChannels });
     radio.prepare (spec);
     for (auto* buffer : { &main, &clean, &bass, &delayed, &ampDry, &nylonReturn })
         buffer->setSize (channelCount, chunkSize);
@@ -1282,15 +1298,16 @@ void Engine::render (Samples& io, const Settings& v, bool hostBypass, bool singl
 void Engine::processCabinetStage (Convolver& effect, Blend& blend, int count)
 {
     if (! running (blend)) return;
+    const int maxBlock = &effect == &cabinet ? cabinetBlock : chunkSize;
     if (! blend.isSmoothing())
     {
-        convolve (effect, main, count, channelCount);
+        convolve (effect, main, count, channelCount, maxBlock);
         return;
     }
     // The octave buffer is free once both amp returns have been mixed.
     for (int ch = 0; ch < channelCount; ++ch)
         clean.copyFrom (ch, 0, main, ch, 0, count);
-    convolve (effect, main, count, channelCount);
+    convolve (effect, main, count, channelCount, maxBlock);
     blendBlock (main, clean, blend, count, channelCount);
     if (! running (blend)) effect.reset();
 }

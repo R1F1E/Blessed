@@ -929,6 +929,61 @@ void checkGuitarInputs()
     std::cout << "PASS Mono 1, mono 2, jack isolation, stereo, wet centring, restart, 1-in/2-out, 1-in/1-out\n";
 }
 
+void checkCabinetTail()
+{
+    // Compare the actual WORM cabinet with a uniform reference driven by
+    // the same pre-cab signal. The sparse stereo tail spans many partitions.
+    constexpr double rate = 96000;
+    Samples ir (2, 65536);
+    ir.clear();
+    for (int tap : { 0, 63, 64, 511, 512, 513, 1023, 8191, 65535 })
+    {
+        ir.setSample (0, tap, .25f);
+        ir.setSample (1, tap, tap == 512 ? .125f : -.25f);
+    }
+    Convolver reference;
+    reference.loadImpulseResponse (Samples (ir), rate, Convolver::Stereo::yes,
+                                   Convolver::Trim::no, Convolver::Normalise::yes);
+    reference.prepare ({ rate, chunkSize, 2 });
+    auto dry = std::make_unique<AmpProcessor>();
+    auto wet = std::make_unique<AmpProcessor>();
+    wet->engine.setCab (std::move (ir), rate);
+    for (auto* p : { dry.get(), wet.get() })
+    {
+        for (int id : { shapeOn, ampOn, pitchOn, doubleOn, matchOn }) p->setValue (id, 0);
+        p->setValue (cabOn, p == wet.get() ? 1.f : 0.f);
+        p->prepareToPlay (rate, 257);
+    }
+    require (dry->getLatencySamples() == wet->getLatencySamples(), "Cabinet latency changed");
+    constexpr int sizes[] { 32, 64, 1, 127, 128, 93, 65 };
+    int pos = 0;
+    float peak = 0, tail = 0;
+    for (int n = 0; pos < 72000; ++n)
+    {
+        const int count = sizes[n % std::size (sizes)];
+        Samples a (2, count);
+        a.clear();
+        if (pos == 0)
+            for (int ch = 0; ch < 2; ++ch) a.setSample (ch, 0, .25f);
+        Samples b (a);
+        checkAudio (*dry, a);
+        checkAudio (*wet, b);
+        auto block = dsp::AudioBlock<float> (a);
+        reference.process (dsp::ProcessContextReplacing<float> (block));
+        for (int ch = 0; ch < 2; ++ch)
+            for (int i = 0; i < count; ++i)
+            {
+                const auto sample = b.getSample (ch, i);
+                require (std::abs (sample - a.getSample (ch, i)) < 2.e-6f, "Stereo cabinet tail mismatch");
+                peak = std::max (peak, std::abs (sample));
+                if (pos + i >= 65535) tail = std::max (tail, std::abs (sample));
+            }
+        pos += count;
+    }
+    require (peak > .001f && tail > .001f, "Missing cabinet response or tail");
+    std::cout << "PASS Stereo cabinet head, boundary and final tap against uniform convolution\n";
+}
+
 void checkDouble()
 {
     constexpr int length = 16384;
@@ -2434,6 +2489,7 @@ int main (int argc, char** argv)
         checkLivePitch();
         checkHostedMonitoring();
         checkDouble();
+        checkCabinetTail();
         checkSteps();
         checkResponse();
         checkAmpStages();
