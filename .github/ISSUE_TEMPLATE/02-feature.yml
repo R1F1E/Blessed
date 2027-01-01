@@ -1,0 +1,24 @@
+name: 功能建议 / Feature request
+description: 改进演奏、录音、调音或开发体验 / Playing, recording, tone or development
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: 你想完成什么？ / What are you trying to do?
+      description: 描述实际场景和当前操作的困难。Describe the session and what gets in the way.
+      placeholder: 现场在 WORM 和 SHEEP 之间切换时，我需要……
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: 怎样算解决了问题？ / What would success look like?
+      description: 举一个可以试听或操作验证的例子。Give an example we can listen to or try.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 现有做法与兼容性 / Workarounds and compatibility
+      description: 是否涉及旧预设、自动化、延迟或 CPU？Consider preset recall, automation, latency and CPU.

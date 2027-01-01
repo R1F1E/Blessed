@@ -1,0 +1,18 @@
+name: 使用与构建 / Help
+description: 安装、声卡路由、音色设置或编译疑问 / Installation, routing, tone or compilation
+labels: [question]
+body:
+  - type: input
+    id: setup
+    attributes:
+      label: 版本与环境 / Version and setup
+      placeholder: Blessed v1.5.4 · Windows 11 · Standalone · ASIO
+    validations:
+      required: true
+  - type: textarea
+    id: question
+    attributes:
+      label: 你在哪一步遇到困难？ / Where are you stuck?
+      description: 请写明目标和已尝试的步骤，移除日志中的个人信息。Include what you tried and redact private details.
+    validations:
+      required: true

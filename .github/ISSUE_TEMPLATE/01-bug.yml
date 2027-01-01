@@ -1,0 +1,50 @@
+name: 故障反馈 / Bug report
+description: 声音异常、崩溃、预设恢复、界面或构建问题 / Audio, crashes, recall, UI or builds
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        标题请写明哪一步出了什么问题，例如「SHEEP 切回 A 栏后混响被重置」。
+        Please redact personal paths and avoid private recordings, third-party IRs and security details.
+  - type: input
+    id: version
+    attributes:
+      label: Blessed 版本与操作系统 / Version and OS
+      placeholder: v1.5.4 · Windows 11 x64 / commit + macOS + CPU
+    validations:
+      required: true
+  - type: dropdown
+    id: format
+    attributes:
+      label: 运行方式 / Format
+      options:
+        - VST3
+        - 独立版 / Standalone
+        - AU
+        - 源码构建 / Build
+        - 其他 / Other
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: 宿主、声卡与音频设置 / Host, interface and audio settings
+      placeholder: Cubase 14 · ASIO · 48 kHz · 64 samples · mono → stereo
+  - type: textarea
+    id: steps
+    attributes:
+      label: 最短复现步骤 / Steps to reproduce
+      description: 请注明模式、预设、调整过的参数和出现频率。Include mode, preset, controls and frequency.
+      placeholder: |
+        1. 加载 Sheep - Bare，保存到 A 栏
+        2. 切到 B 栏，再切回 A 栏
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: 预期与实际结果 / Expected and actual behavior
+      description: 可补充上个正常版本、截图或脱敏日志。Include the last working version or redacted logs if available.
+    validations:
+      required: true
