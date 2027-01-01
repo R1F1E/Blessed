@@ -87,10 +87,17 @@ inline float softClip (float x)
     return u * (1 - .25f * std::abs (u));
 }
 
+#if JUCE_MAC
 // Keep the zero-latency head small. Long cabinet tails use a larger FFT
 // only once per 512 samples, independent of the host block size.
 constexpr int cabinetBlock = 64;
 constexpr int cabinetHead = 512;
+#else
+// Windows x64 has a specialised 512-point inverse FFT. A smaller head
+// would route both transforms through the generic JUCE fallback.
+constexpr int cabinetBlock = chunkSize;
+constexpr int cabinetHead = 0;
+#endif
 
 void convolve (Convolver& effect, Samples& audio, int count, int channels, int maxBlock)
 {
