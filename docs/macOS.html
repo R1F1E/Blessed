@@ -23,7 +23,7 @@ code{font-size:.88em;overflow-wrap:anywhere;color:#e3ff48}strong{color:#ff6575}e
 <li>打开左下角输入菜单的 <b>Audio / MIDI Settings</b>，选择声卡、吉他所在的输入口和两个输出通道。可以从 48 kHz、128 帧开始，想降低监听延迟可试 64 帧。遇到爆音就调大缓冲。</li>
 <li>确认输入口后取消输入静音。点 <b>AUTO GAIN</b>，用演奏中最大的力度弹 3 秒，再逐渐调高耳机音量。若同时听到干声，检查声卡的直接监听。</li>
 </ol>
-<p>独立版默认开启左下角输入菜单中的 <b>Low Latency</b>。48 kHz 下常规演奏的处理延迟为 1.23 ms。WORM 使用 WHAMMY 移调或 THICKEN 低八度时，基础延迟自动切回 7.73 ms。底栏显示的数值不含声卡往返时间。</p>
+<p>独立版默认开启左下角输入菜单中的 <b>Low Latency</b>。48 kHz 下，普通演奏、降调和单独使用 THICKEN 的基础延迟为 1.23 ms，WHAMMY 升调为 3.96 ms。关闭后固定为 7.73 ms。移调的起音还取决于音程与输入，底栏不含声卡往返时间。</p>
 <p>AU 和 VST3 在底栏提供 <b>Low Latency</b>，默认关闭，按实例随工程保存。建议在停止播放后切换，等宿主更新延迟补偿再开始录音。混音或使用移调自动化时可关闭，保持固定补偿。</p>
 <p>在宿主里，将 <b>Borderline Personality → Blessed</b> 插到音频轨上，选择吉他输入并打开轨道监听。声卡和缓冲大小由宿主管理。</p>
 <h2>03　用同一段演奏比较两种音色</h2>

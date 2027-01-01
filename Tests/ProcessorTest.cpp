@@ -3,8 +3,81 @@
 #include "Spectrum.h"
 #include <chrono>
 #include <iostream>
+#include <limits>
 #include <numeric>
 #include <stdexcept>
+
+namespace fjord
+{
+struct PitchSearchTest
+{
+    // Independent reference: no prefix sums, candidate pruning or early exits.
+    static void check()
+    {
+        juce::Random random (8031);
+        for (int rate : { 44100, 48000, 96000, 192000 })
+        {
+            PitchShifter p;
+            p.prepare (rate, juce::roundToInt (.0035 * rate));
+            const int n = p.window;
+            auto compare = [&] (int origin, int preview, bool up, int limit)
+            {
+                const int last = up ? std::min (limit, p.sinceAttack + p.lookahead) : limit - n;
+                const float* ref = p.windowAt (std::max (n - 1, preview + origin));
+                float least = std::numeric_limits<float>::max();
+                int expected = n;
+                for (int lag = n; lag <= last; ++lag)
+                {
+                    const float* other = p.windowAt (preview + lag);
+                    float error = 0;
+                    for (int j = 0; j < n; ++j)
+                    {
+                        const float d = ref[j] - other[j];
+                        error += d * d;
+                    }
+                    if (error < least)
+                    {
+                        least = error;
+                        expected = lag;
+                    }
+                }
+                if (p.findSplice ((float) origin, preview, up, limit) != expected - origin)
+                    throw std::runtime_error ("Pitch splice differs from exhaustive search at " + std::to_string (rate));
+            };
+
+            compare (0, p.lookahead, true, p.fastHistory); // silence
+            for (int pattern = 0; pattern < 3; ++pattern)
+            {
+                p.reset();
+                // Wrap the ring with the reference spanning the boundary.
+                for (int i = 0; i < p.mask + n / 2; ++i)
+                {
+                    const float noise = random.nextFloat() - .5f;
+                    p.store (pattern == 0 ? noise : pattern == 1 ? .2f * std::sin (.036f * i) + 1.e-5f * noise
+                                                                : .1f * i / p.mask);
+                }
+                compare (n - p.lookahead, p.lookahead, true, p.history);
+                compare (p.fastHistory - n + 1, 0, false, p.fastHistory);
+                p.sinceAttack = n / 2;
+                compare (0, p.lookahead, true, p.history);
+            }
+
+            // An exact periodic contour ties the seed at n+8 with n+3.
+            // Even the earlier, non-grid match must win.
+            p.reset();
+            double sum = 0;
+            for (size_t i = 0; i < p.keys.size(); ++i)
+            {
+                p.keys[i] = (float) (i % 5);
+                if (i < p.prefix.size()) p.prefix[i] = (sum += p.keys[i]);
+            }
+            p.cursor = p.mask;
+            compare ((n + 8) % 5, p.lookahead, true, p.fastHistory);
+        }
+        std::cout << "PASS Pitch splice agrees with exhaustive search, including wrap and ties\n";
+    }
+};
+}
 
 namespace
 {
@@ -502,18 +575,18 @@ void checkMonitoring()
     };
     checkTime (59);
     p.setValue (whammy, normalise (whammy, -5));
-    checkTime (371);
+    checkTime (59);
     p.setValue (pitchOn, 0);
     checkTime (59);
     p.setValue (pitchOn, 1);
     p.setValue (whammy, normalise (whammy, 12));
-    checkTime (371);
+    checkTime (190);
     p.setValue (voiceMode, 1);
     checkTime (59);
     p.setValue (voiceMode, 0);
     p.setValue (whammy, .5f);
     p.setValue (thicken, .2f);
-    checkTime (371);
+    checkTime (59);
     p.restoreDefaults();
     checkTime (59);
 
@@ -530,6 +603,7 @@ void checkMonitoring()
     p.setValue (voiceMode, 0);
     p.restoreDefaults();
 
+    p.setLowLatency (false);
     // Compare against the unchanged plug-in path, including pitch splices
     // after the history ring has wrapped.
     auto host = std::make_unique<AmpProcessor>();
@@ -560,7 +634,8 @@ void checkMonitoring()
     }
     p.restoreDefaults();
 
-    // A held note exercises both read taps and reversals before a fade ends.
+    p.setLowLatency (true);
+    // A held note exercises all read taps and reversals before a fade ends.
     for (int id : { shapeOn, ampOn, cabOn }) p.setValue (id, 0);
     p.reset();
     float last = 0, worst = 0;
@@ -572,6 +647,8 @@ void checkMonitoring()
         if (b == 120 || b == 200) p.setValue (whammy, normalise (whammy, -5.f));
         if (b == 100 || b == 140 || b == 180 || b == 220) p.setValue (whammy, .5f);
         if (b == 240 || b == 280) p.setValue (thicken, .4f);
+        if (b == 300 || b == 307) p.setValue (whammy, normalise (whammy, 7.f));
+        if (b == 304 || b == 315) p.setValue (whammy, normalise (whammy, -5.f));
         if (b == 260 || b == 300) p.setValue (thicken, 0);
         for (int i = 0; i < 64; ++i)
             block.setSample (0, i, .15f * std::sin (.029f * (b * 64 + i)));
@@ -584,7 +661,115 @@ void checkMonitoring()
         }
     }
     require (worst > .001f && worst < .02f, "Click on monitoring transition");
-    std::cout << "PASS Standalone latency, pitch fallback and tap changes, max step " << worst << "\n";
+    std::cout << "PASS Standalone latency, pitch monitoring and tap changes, max step " << worst << "\n";
+}
+
+void checkLivePitch()
+{
+    AudioProcessor::setTypeOfNextNewPlugin (AudioProcessor::wrapperType_Standalone);
+    auto p = std::make_unique<AmpProcessor>();
+    AudioProcessor::setTypeOfNextNewPlugin (AudioProcessor::wrapperType_Undefined);
+    for (int id : { shapeOn, ampOn, cabOn, matchOn }) p->setValue (id, 0);
+    const double tau = MathConstants<double>::twoPi;
+    for (int rate : { 44100, 48000, 96000 })
+    {
+        const int frames = rate == 44100 ? 32 : rate == 48000 ? 64 : 257;
+        Samples audio (2, frames);
+        for (int shift : { -24, -12, -5, 0, 2, 7, 12, 24 })
+        {
+            // Zero tests the isolated octave, not a mix dominated by dry DI.
+            p->setValue (whammy, normalise (whammy, (float) shift));
+            p->setValue (thicken, shift == 0 ? 1.f : 0.f);
+            p->setValue (latency, shift == -12 || shift == 12 ? 1.f : 0.f);
+            p->prepareToPlay (rate, frames);
+            const int expected = shift > 0 ? 22 + roundToInt (.0035 * rate) : 11 + roundToInt (.001 * rate);
+            require (p->getLatencySamples() == expected, "Live pitch compensation");
+            const int rest = rate / 7 + 17;
+            const int length = rest + rate / 2;
+            Random random (6172);
+            std::vector<float> out;
+            for (int start = 0; start < length; start += frames)
+            {
+                audio.clear();
+                for (int i = 0; i < frames; ++i)
+                {
+                    const double t = (double) (start + i - rest) / rate;
+                    const auto x = t < 0 ? .0007 * (random.nextFloat() - .5f) : .15 * std::sin (tau * 220 * t);
+                    audio.setSample (0, i, (float) x);
+                }
+                checkAudio (*p, audio);
+                const float* samples = audio.getReadPointer (0);
+                out.insert (out.end(), samples, samples + frames);
+            }
+            auto begin = out.begin() + rest;
+            const auto onset = std::find_if (begin, out.end(), [] (float x) { return std::abs (x) > .003f; }) - begin;
+            require (onset > 0 && onset < expected + rate / 500, "Delayed live pick at " + String (shift));
+
+            // Measure the shifted tone itself after multiple ring wraps.
+            // Time between first and last rising zero crossings avoids
+            // rounding the result to an integer number of cycles.
+            int first = -1, last = 0, cycles = 0;
+            float step = 0;
+            for (int i = rest + rate / 10; i < length; ++i)
+            {
+                const float x = out[(size_t) i], prev = out[(size_t) i - 1];
+                step = std::max (step, std::abs (x - prev));
+                if (prev < 0 && x >= 0)
+                {
+                    if (first < 0) first = i;
+                    else ++cycles;
+                    last = i;
+                }
+            }
+            const double hz = 220 * std::exp2 ((shift == 0 ? -12 : shift) / 12.);
+            require (cycles > 10 && std::abs (cycles * (double) rate / (last - first) / hz - 1) < .003,
+                     "Pitch drift at " + String (shift) + " semitones, " + String (rate) + " Hz");
+            require (step < .04f, "Discontinuity in held pitch");
+        }
+    }
+
+    // Repeated damped notes, low pickup noise and irregular block phase.
+    // A shifter that free-runs through the gaps can miss the next pick.
+    p->setValue (latency, 0);
+    constexpr int spacing = 7543;
+    for (int shift : { -5, 7, 24 })
+    {
+        p->setValue (whammy, normalise (whammy, (float) shift));
+        p->prepareToPlay (48000, 64);
+        Random random (6172);
+        Samples block (2, 64);
+        int hits = 0;
+        bool found = false;
+        for (int start = 0; start < spacing * 9; start += 64)
+        {
+            block.clear();
+            for (int i = 0; i < 64; ++i)
+            {
+                const int sample = (start + i) % spacing;
+                const double t = sample / 48000.;
+                double x = (random.nextFloat() - .5) * .0007;
+                if (start + i >= spacing && sample < 4800)
+                    x += std::min (1., (4800 - sample) / 180.) * std::exp (-19 * t)
+                       * (.15 * std::sin (tau * 110 * t) + .062 * std::sin (tau * 330 * t)
+                          + .035 * std::sin (tau * 990 * t) + .04 * std::cos (tau * 2310 * t) * std::exp (-500 * t));
+                block.setSample (0, i, (float) x);
+            }
+            checkAudio (*p, block);
+            for (int i = 0; i < 64 && start + i < 9 * spacing; ++i)
+            {
+                const int sample = (start + i) % spacing;
+                if (sample == 0) found = false;
+                if (! found && std::abs (block.getSample (0, i)) > .01f)
+                {
+                    require (sample > 40 && sample < (shift == 7 ? 180 : 110), "Missed or smeared pick after rest");
+                    ++hits;
+                    found = true;
+                }
+            }
+        }
+        require (hits == 8, "Missing live pitch attack");
+    }
+    std::cout << "PASS Live pitch timing, tuning, sustained splices and damped picks with noise\n";
 }
 
 void checkGuitarInputs()
@@ -904,7 +1089,8 @@ void benchmark (int rate, int blockSize, int semitones, int channels = 2,
     std::cout << rate << " Hz, " << channels << "ch " << (singleJack ? "one jack " : "")
               << (sheep ? String ("Sheep all FX") : semitones ? "parallel " + String (semitones) : doubling ? String ("Double + Tone") : String ("default"))
               << " / " << blockSize << " frames: average " << total / timings.size() << " us, p99 "
-              << timings[timings.size() * 99 / 100] << " us, max " << timings.back()
+              << timings[timings.size() * 99 / 100] << " us, p99.9 " << timings[timings.size() * 999 / 1000]
+              << " us, max " << timings.back()
               << " us, budget " << budget << " us, late " << late << "/" << timings.size() << "\n";
 }
 
@@ -1272,6 +1458,69 @@ void checkHostedMonitoring()
             AudioProcessor::setTypeOfNextNewPlugin (AudioProcessor::wrapperType_Undefined);
             return p;
         };
+        // Opt in while sounding a note, without resetting either read head.
+        struct HeldNote
+        {
+            float initial, shift, octave, shape, dirtLevel;
+            int changeBlock = 128;
+            bool reverse = false;
+        };
+        constexpr HeldNote notes[] {
+            { 12, 12, 0, 0, 0 }, { -12, -12, 0, 0, 0 }, { -5, -5, 0, 1, .15f },
+            { 0, 0, 0, 1, 0 }, { 0, 0, .5f, 1, .15f }, { 0, 0, 1, 1, 0 },
+            // Change direction on the same block as opt-in or one block later.
+            { 0, 12, 0, 0, 0 }, { 0, 12, 0, 0, 0, 129 }, { 12, -12, 0, 0, 0 },
+            { 12, -12, 1, 0, 0 }, { -12, 12, 1, 0, 0 },
+            { 0, 12, 0, 0, 0, 128, true }, { 12, -12, 0, 0, 0, 128, true }
+        };
+        for (const auto& [initial, shift, octave, shape, dirtLevel, changeBlock, reverse] : notes)
+        {
+            auto held = create();
+            for (int id : { matchOn, ampOn, cabOn, gate })
+                held->setValue (id, 0);
+            held->setValue (shapeOn, shape);
+            held->setValue (dirt, dirtLevel);
+            held->setValue (thicken, octave);
+            held->setValue (whammy, normalise (whammy, initial));
+            held->prepareToPlay (48000, 64);
+            require (held->getLatencySamples() == 371, "Wrong initial held-note latency");
+            Samples audio (2, 64);
+            int quiet = 0, longest = 0;
+            float previous = 0, jump = 0;
+            for (int block = 0; block < 144; ++block)
+            {
+                if (block == changeBlock && shift != initial)
+                    held->setValue (whammy, normalise (whammy, shift));
+                if (block == 128) held->setLowLatency (true);
+                if (reverse && block == 129) held->setLowLatency (false);
+                for (int i = 0; i < 64; ++i)
+                    for (int ch = 0; ch < 2; ++ch)
+                        audio.setSample (ch, i, .2f * std::sin (.029f * (block * 64 + i)));
+                checkAudio (*held, audio);
+                if (block == 127) require (audio.getMagnitude (0, 64) > .025f, "Missing sustained note");
+                for (int i = 0; i < 64; ++i)
+                {
+                    const float sample = audio.getSample (0, i);
+                    if (block >= 128)
+                    {
+                        quiet = std::abs (sample) < .0001f ? quiet + 1 : 0;
+                        longest = std::max (longest, quiet);
+                        jump = std::max (jump, std::abs (sample - previous));
+                    }
+                    previous = sample;
+                }
+            }
+            const int delay = reverse ? 371 : shift > 0 ? 190 : 59;
+            for (int retry = 0; retry < 20 && held->getLatencySamples() != delay; ++retry)
+                MessageManager::getInstance()->runDispatchLoopUntil (20);
+            require (held->getLatencySamples() == delay && held->engine.monitoringLatency() == delay,
+                     "Wrong held-note monitoring latency");
+            std::cout << "First pitch transition " << initial << " -> " << shift << " at " << changeBlock
+                      << (reverse ? " (immediate return)" : "")
+                      << ", octave " << octave << ", silent samples " << longest << ", largest step " << jump << "\n";
+            const float stepLimit = octave == 1 ? .01f : .03f;
+            require (longest < 8 && jump < stepLimit, "First live pitch switch interrupted a held note");
+        }
         Listener listener;
         auto p = create();
         p->prepareToPlay (48000, 64);
@@ -1313,14 +1562,16 @@ void checkHostedMonitoring()
         recalled->prepareToPlay (48000, 64);
         require (recalled->lowLatency() && recalled->getLatencySamples() == 59, "Monitoring state before prepare");
         p->params[whammy]->setValueNotifyingHost (normalise (whammy, -5.f));
-        verify (371);
+        verify (59);
+        p->params[whammy]->setValueNotifyingHost (normalise (whammy, 7.f));
+        verify (190);
         p->params[voiceMode]->setValueNotifyingHost (1);
         verify (59);
         p->params[voiceMode]->setValueNotifyingHost (0);
-        verify (371);
+        verify (190);
         p->params[pitchOn]->setValueNotifyingHost (0);
         verify (59);
-        require (listener.delays == std::vector<int> { 59, 371, 59, 371, 59 }, "Host latency notifications");
+        require (listener.delays == std::vector<int> { 59, 190, 59, 190, 59 }, "Host latency notifications");
         p->removeListener (&listener);
         auto old = ValueTree::readFromData (state.getData(), state.getSize());
         old.removeProperty ("lowLatency", nullptr);
@@ -1333,6 +1584,8 @@ void checkHostedMonitoring()
         verify (59);
         p->prepareToPlay (96000, 128);
         verify (107);
+        p->params[whammy]->setValueNotifyingHost (normalise (whammy, 12.f));
+        verify (358);
         p->setLowLatency (false);
         verify (731);
     }
@@ -1597,9 +1850,12 @@ void checkReference (AmpProcessor& plugin, AudioProcessorEditor& editor)
         return meter.levels();
     };
     const auto before = render (5);
-    MessageManager::getInstance()->runDispatchLoopUntil (80);
     const auto learned = capture.readProfile();
-    require (learned.enabled && learned.learned && compare->isEnabled(), "Missing reference result");
+    require (learned.enabled && learned.learned, "Missing reference result");
+    // The editor timer may not have fired yet on a busy CI runner.
+    for (int retry = 0; retry < 50 && ! compare->isEnabled(); ++retry)
+        MessageManager::getInstance()->runDispatchLoopUntil (20);
+    require (compare->isEnabled(), "Reference comparison did not become available");
     const auto after = render (2);
     auto distance = [&] (const ToneCurve& curve)
     {
@@ -2114,6 +2370,9 @@ int main (int argc, char** argv)
             for (int blockSize : { 256, 512 }) benchmark (96000, blockSize, -5);
             benchmark (48000, 128, 0, 1);
             benchmark (48000, 64, -5);
+            for (int rate : { 48000, 96000 })
+                for (int shift : { -5, 7, 24 })
+                    benchmark (rate, 32, shift, 2, true);
             for (int shift : { 0, -5 }) benchmark (48000, 128, shift, 2, true);
             for (bool doubling : { false, true }) benchmark (48000, 64, 0, 2, true, doubling);
             for (bool single : { false, true }) benchmark (48000, 64, 0, 2, single, false, true);
@@ -2136,6 +2395,8 @@ int main (int argc, char** argv)
         checkDeviceMemory();
         checkGuitarInputs();
         checkMonitoring();
+        PitchSearchTest::check();
+        checkLivePitch();
         checkHostedMonitoring();
         checkDouble();
         checkSteps();
