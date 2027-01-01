@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(Blessed VERSION 1.5.4 LANGUAGES C CXX)
+project(Blessed VERSION 1.5.6 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -17,10 +17,17 @@ else()
 endif()
 
 function(fjord_effect target label code)
+    set(formats VST3 Standalone)
     if(target STREQUAL "FjordAmp")
         set(maker "Borderline Personality")
         set(maker_code Bpln)
         set(bundle "audio.borderlinepersonality.blessed")
+        if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+            list(APPEND formats AU)
+            set(mac_options ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/packaging/macos/Blessed.svg"
+                MICROPHONE_PERMISSION_ENABLED TRUE
+                MICROPHONE_PERMISSION_TEXT "Blessed uses your audio interface or microphone to process live guitar input.")
+        endif()
     else()
         set(maker "Fjord Audio")
         set(maker_code Fjrd)
@@ -33,7 +40,8 @@ function(fjord_effect target label code)
         PLUGIN_MANUFACTURER_CODE ${maker_code}
         PLUGIN_CODE ${code}
         VST3_CATEGORIES Fx Distortion
-        FORMATS VST3 Standalone)
+        ${mac_options}
+        FORMATS ${formats})
     if(TARGET ${target}_rc_lib)
         # JUCE 8.0.8 omits the version metadata dependency on incremental builds.
         get_target_property(generated_dir ${target} JUCE_GENERATED_SOURCES_DIRECTORY)
@@ -76,11 +84,26 @@ endif()
 if(WIN32)
     configure_file(Source/WormArt.rc.in WormArt.rc @ONLY)
     target_sources(FjordAmp_VST3 PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/WormArt.rc")
-    target_sources(FjordAmp_Standalone PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/WormArt.rc" Source/Standalone.cpp)
-    target_compile_definitions(FjordAmp_Standalone PRIVATE JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1)
+    target_sources(FjordAmp_Standalone PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/WormArt.rc")
 else()
     juce_add_binary_data(WormArt HEADER_NAME WormData.h NAMESPACE WormData SOURCES Source/WormArt.zip)
     target_link_libraries(FjordAmp PRIVATE WormArt)
+endif()
+
+if(WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+    target_sources(FjordAmp_Standalone PRIVATE Source/Standalone.cpp)
+    target_compile_definitions(FjordAmp_Standalone PRIVATE JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1)
+endif()
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+    target_sources(FjordAmp PRIVATE Source/WindowVisibility_mac.mm)
+    # JUCE writes moduleinfo.json after linking the VST3. Seal the final resources.
+    foreach(target IN ITEMS FjordAmp_Standalone FjordAmp_AU FjordAmp_VST3)
+        add_custom_command(TARGET ${target} POST_BUILD
+            COMMAND /usr/bin/codesign --force --sign - "$<TARGET_BUNDLE_DIR:${target}>"
+            COMMAND /usr/bin/codesign --verify --strict "$<TARGET_BUNDLE_DIR:${target}>"
+            VERBATIM)
+    endforeach()
 endif()
 
 option(FJORD_TESTS "Build offline processor tests" OFF)
@@ -94,4 +117,5 @@ if(FJORD_TESTS)
     target_compile_definitions(FjordTests PRIVATE $<TARGET_PROPERTY:FjordAmp,COMPILE_DEFINITIONS>)
     target_link_libraries(FjordTests PRIVATE FjordAmp)
     add_test(NAME Processor COMMAND FjordTests)
+    add_test(NAME FactoryPresets COMMAND FjordTests --presets "${CMAKE_CURRENT_SOURCE_DIR}/Presets")
 endif()

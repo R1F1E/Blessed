@@ -4,14 +4,18 @@
 
 namespace fjord
 {
-class AmpProcessor final : public StereoEffect
+class AmpProcessor final : public StereoEffect, private juce::Timer
 {
 public:
     enum class InputSource { mono1, mono2, stereoPair, monoSum };
     AmpProcessor();
+    ~AmpProcessor() override { stopTimer(); }
     bool standalone() const { return wrapperType == wrapperType_Standalone; }
     InputSource getInputSource() const { return inputSource.load(); }
     void selectInputSource (InputSource);
+    bool lowLatency() const { return liveEnabled.load(); }
+    void setLowLatency (bool enabled);
+    bool useShortDelay (const Settings&) const;
     bool hasSingleInput() const { return singleInput.load(); }
     bool hasStereoOutput() const { return stereoOutput.load(); }
     // Owned by the standalone application and accessed on the message thread.
@@ -64,6 +68,8 @@ public:
     std::atomic<bool> editDI { false };
 
 private:
+    void timerCallback() override;
+    void refreshHostLatency();
     bool routeMonoInput (Samples&, Settings&) const;
     void render (Samples&, bool hostBypass);
     bool restore (const juce::ValueTree&, bool notify);
@@ -77,6 +83,7 @@ private:
     juce::ValueTree alternate;
     std::atomic<bool> bankB { false };
     std::atomic<InputSource> inputSource { InputSource::mono1 };
+    std::atomic<bool> liveEnabled { false };
     std::atomic<bool> singleInput { false };
     std::atomic<bool> stereoOutput { true };
 };

@@ -1,0 +1,96 @@
+{
+  "version": 6,
+  "configurePresets": [
+    {
+      "name": "mac",
+      "displayName": "Blessed · macOS Release + processor tests",
+      "generator": "Unix Makefiles",
+      "binaryDir": "${sourceDir}/build-mac",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "FJORD_BUILD_LINK": "OFF",
+        "FJORD_TESTS": "ON",
+        "CMAKE_OSX_DEPLOYMENT_TARGET": "12.0"
+      },
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Darwin"
+      }
+    },
+    {
+      "name": "mac-universal",
+      "inherits": "mac",
+      "displayName": "Blessed · Universal 2",
+      "binaryDir": "${sourceDir}/build-universal",
+      "cacheVariables": {
+        "CMAKE_OSX_ARCHITECTURES": "arm64;x86_64"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "mac",
+      "configurePreset": "mac",
+      "jobs": 6
+    },
+    {
+      "name": "mac-universal",
+      "configurePreset": "mac-universal",
+      "jobs": 6
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "mac",
+      "configurePreset": "mac",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "mac-universal",
+      "configurePreset": "mac-universal",
+      "output": {
+        "outputOnFailure": true
+      }
+    }
+  ],
+  "workflowPresets": [
+    {
+      "name": "mac",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "mac"
+        },
+        {
+          "type": "build",
+          "name": "mac"
+        },
+        {
+          "type": "test",
+          "name": "mac"
+        }
+      ]
+    },
+    {
+      "name": "mac-universal",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "mac-universal"
+        },
+        {
+          "type": "build",
+          "name": "mac-universal"
+        },
+        {
+          "type": "test",
+          "name": "mac-universal"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Blessed · Mac 快速入门</title>
+<style>
+body{margin:0;background:#101116;color:#edeff0;font:17px/1.75 system-ui,sans-serif}
+main{max-width:780px;padding:48px 6vw 64px;margin:auto}h1{font:950 clamp(54px,10vw,100px)/1 system-ui;letter-spacing:-.06em;margin:.18em 0}
+header{border-top:7px solid #ff3345;padding-top:24px}small{font:600 13px/1.6 ui-monospace,monospace;letter-spacing:.08em;color:#b1b8c8}
+h2{font-size:22px;line-height:1.45;border-top:1px solid #41454e;padding-top:22px;margin:32px 0 12px}
+b{color:#fff}p,li{color:#ccd0dc}li{margin:.5em 0}ol{padding-left:1.6em}
+code{font-size:.88em;overflow-wrap:anywhere;color:#e3ff48}strong{color:#ff6575}em{color:#89baff;font-style:normal;font-weight:bold}
+@media print{body{background:white}body,p,li,b,code,small{color:#15161b}main{padding:0}}
+</style>
+<main>
+<header><small>BORDERLINE PERSONALITY　/　macOS　·　UNIVERSAL 2</small><h1>BLESSED</h1>
+<p><strong>WORM</strong>　高增益箱头　　　 <em>SHEEP</em>　尼龙弦模拟</p></header>
+<h2>01　安装需要的版本</h2>
+<p>双击安装包，按需勾选组件。直接练琴选独立版，Logic Pro 或 GarageBand 选 Audio Unit，Cubase、Live 或 REAPER 可选 VST3。建议同时安装出厂预设。安装后重新打开宿主，必要时重新扫描插件。</p>
+<h2>02　连接吉他</h2>
+<ol>
+<li>接好声卡和耳机，把监听音量调低。在“应用程序”里的 <b>Borderline Personality</b> 文件夹打开 <b>Blessed</b>。首次运行时，允许应用访问音频输入。</li>
+<li>打开左下角输入菜单的 <b>Audio / MIDI Settings</b>，选择声卡、吉他所在的输入口和两个输出通道。可以从 48 kHz、128 帧开始，想降低监听延迟可试 64 帧。遇到爆音就调大缓冲。</li>
+<li>确认输入口后取消输入静音。点 <b>AUTO GAIN</b>，用演奏中最大的力度弹 3 秒，再逐渐调高耳机音量。若同时听到干声，检查声卡的直接监听。</li>
+</ol>
+<p>独立版默认开启左下角输入菜单中的 <b>Low Latency</b>。48 kHz 下常规演奏的处理延迟为 1.23 ms。WORM 使用 WHAMMY 移调或 THICKEN 低八度时，基础延迟自动切回 7.73 ms。底栏显示的数值不含声卡往返时间。</p>
+<p>AU 和 VST3 在底栏提供 <b>Low Latency</b>，默认关闭，按实例随工程保存。建议在停止播放后切换，等宿主更新延迟补偿再开始录音。混音或使用移调自动化时可关闭，保持固定补偿。</p>
+<p>在宿主里，将 <b>Borderline Personality → Blessed</b> 插到音频轨上，选择吉他输入并打开轨道监听。声卡和缓冲大小由宿主管理。</p>
+<h2>03　用同一段演奏比较两种音色</h2>
+<p>点顶部预设名，在 A 栏载入 <strong>WORM / SPLIT - Rhythm</strong>，再到 B 栏选择 <em>SHEEP / Sheep - Bare</em>。调节 OUT 让两边响度接近，切换 A 和 B 试听。点 SAVE 保存个人预设。</p>
+<p>三个版本共用预设。系统出厂库位于 <code>/Library/Audio/Presets/Borderline Personality/Blessed</code>，个人预设位于 <code>~/Library/Audio/Presets/Borderline Personality/Blessed</code>。在另一窗口点开预设菜单即可刷新列表。</p>
+</main>
+</html>

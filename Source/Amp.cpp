@@ -65,7 +65,7 @@ bool importTone (const ValueTree& source, ToneCapture& capture)
 }
 }
 
-AmpProcessor::AmpProcessor()
+AmpProcessor::AmpProcessor() : liveEnabled (standalone())
 {
     formats.registerBasicFormats();
     for (int i = 0; i < controlCount; ++i)
@@ -94,7 +94,10 @@ AmpProcessor::AmpProcessor()
                 .withValueFromStringFunction ([i] (const String& text) { return parse (i, text); });
             if (spec.unit == Unit::tone || spec.unit == Unit::scaled)
             {
-                const float step = spec.unit == Unit::tone ? .01f : spec.interval / (spec.maximum - spec.minimum);
+                // Derive the normalised grid from whole intervals. Dividing
+                // 0.01f by 2.5f left AU Chorus Rate one ULP below its maximum.
+                const auto intervals = spec.unit == Unit::tone ? 100 : roundToInt ((spec.maximum - spec.minimum) / spec.interval);
+                const float step = 1.f / intervals;
                 parameter = new SteppedParameter (id, spec.name, NormalisableRange<float> (0, 1, step),
                                                   spec.initial, attributes);
             }
@@ -107,13 +110,53 @@ AmpProcessor::AmpProcessor()
     }
 }
 
+bool AmpProcessor::useShortDelay (const Settings& v) const
+{
+    if (! lowLatency()) return false;
+    // Pitch power defaults to on even at unison. Only an audible shifted
+    // voice needs the original lookahead. SHEEP never runs the pitch module.
+    return v[voiceMode] >= .5f || v[pitchOn] < .5f
+        || (physical (whammy, v[whammy]) == 0 && physical (thicken, v[thicken]) == 0);
+}
+
+void AmpProcessor::setLowLatency (bool enabled)
+{
+    const ScopedLock lock (stateLock);
+    const bool changed = liveEnabled.exchange (enabled) != enabled;
+    if (! standalone())
+    {
+        // Track automation even with the editor closed. No timer or host
+        // latency notifications from the audio callback.
+        if (changed)
+        {
+            if (enabled) startTimerHz (50);
+            else stopTimer();
+        }
+        refreshHostLatency();
+    }
+    if (changed) ++uiRevision;
+}
+
+void AmpProcessor::refreshHostLatency()
+{
+    const auto delay = engine.publishLatency (useShortDelay (parameterValues()));
+    if (delay > 0 && delay != getLatencySamples()) setLatencySamples (delay);
+}
+
+void AmpProcessor::timerCallback()
+{
+    const ScopedTryLock lock (stateLock);
+    if (lock.isLocked() && lowLatency()) refreshHostLatency();
+}
+
 void AmpProcessor::prepareToPlay (double sr, int)
 {
     const ScopedLock lock (stateLock);
     singleInput.store (getTotalNumInputChannels() == 1);
     stereoOutput.store (getTotalNumOutputChannels() == 2);
     ++uiRevision;
-    setLatencySamples (engine.prepare (sr, getTotalNumOutputChannels()));
+    setLatencySamples (engine.prepare (sr, getTotalNumOutputChannels(), standalone() || lowLatency(),
+                                       useShortDelay (parameterValues())));
 }
 
 void AmpProcessor::reset()
@@ -160,7 +203,7 @@ void AmpProcessor::render (Samples& buffer, bool hostBypass)
     ScopedNoDenormals guard;
     auto values = parameterValues();
     const bool singleDI = routeMonoInput (buffer, values);
-    engine.render (buffer, values, hostBypass, singleDI);
+    engine.render (buffer, values, hostBypass, singleDI, useShortDelay (values));
 }
 
 Settings AmpProcessor::parameterValues() const
@@ -530,6 +573,8 @@ void AmpProcessor::getStateInformation (MemoryBlock& data)
     // The guitar jack is local to this interface, so keep it out of presets.
     if (standalone())
         state.setProperty ("inputSource", (int) getInputSource(), nullptr);
+    else
+        state.setProperty ("lowLatency", lowLatency(), nullptr);
     MemoryOutputStream stream (data, false);
     state.writeToStream (stream);
 }
@@ -543,6 +588,9 @@ void AmpProcessor::setStateInformation (const void* data, int size)
     alternate = state.getChildWithName ("FjordAmp");
     bankB.store ((bool) state.getProperty ("bankB", false));
     editDI.store ((bool) state.getProperty ("editDI", false));
+    // Older projects had fixed compensation. This flag belongs to the
+    // insert, never to the selected preset, A/B sound or physical device.
+    if (! standalone()) setLowLatency ((bool) state.getProperty ("lowLatency", false));
     if (standalone() && state.hasProperty ("inputSource"))
     {
         const int saved = state.getProperty ("inputSource", 0);

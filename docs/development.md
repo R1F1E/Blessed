@@ -2,9 +2,27 @@
 
 [项目首页](../README.md) · [使用手册](guide.md) · [编译](#编译) · [版本验证](#版本验证) · [实时性能](#实时性能) · [源码索引](#源码索引) · [离线对比](#离线对比)
 
-VST3 与独立版共用一个 JUCE 处理器。WORM 和 SHEEP 在同一实例中切换，两种模式向宿主报告相同的延迟。工程沿用 `FjordAmp` 作为 CMake 目标名和状态树标识，宿主中显示的产品名为 **Blessed**。
+VST3、AU 与独立版共用一个 JUCE 处理器。WORM 和 SHEEP 在同一实例中切换，两种模式向宿主报告相同的延迟。工程沿用 `FjordAmp` 作为 CMake 目标名和状态树标识，宿主中显示的产品名为 **Blessed**。
 
 ## 编译
+
+### macOS
+
+安装 Xcode、CMake 3.25 或更新版本和 Python 3.9 或更新版本。首次配置会获取 JUCE 8.0.8，已有源码可放在 `ThirdParty/JUCE`。在项目根目录执行以下任一命令。
+
+| 用途 | 命令 |
+| --- | --- |
+| 本机架构增量编译和测试 | `cmake --workflow --preset mac` |
+| 编译 arm64 和 x86_64 双架构并测试 | `cmake --workflow --preset mac-universal` |
+| 双架构构建、测试并生成 PKG 和 DMG | `python3 packaging/macos/package.py` |
+
+两个预设分别使用 `build-mac` 和 `build-universal`，部署目标为 macOS 12.0。产物位于各自的 `FjordAmp_artefacts/Release` 目录，包含 Standalone、AU 和 VST3。Mac 独立版使用 CoreAudio。声卡配置与监听状态存放在 `~/Library/Application Support/Blessed.settings`。
+
+安装包放在 `Release`。文件名带 `-local` 的版本使用本机临时签名，PKG 未签名，仅供开发测试。公开发布前需用 Developer ID Application 和 Developer ID Installer 证书签名。打包脚本分别读取环境变量 `BLESSED_SIGN_APP` 和 `BLESSED_SIGN_INSTALLER` 中的证书名称。公证和装订公证票据需要另行完成，脚本不会上传文件。
+
+安装 AU 后，运行 `auval -v aufx Blsd Bpln` 验证插件。在装有 Rosetta 的 Apple Silicon Mac 上，可用 `arch -x86_64 build-universal/FjordTests` 和 `arch -x86_64 /usr/bin/auval -v aufx Blsd Bpln` 检查 Intel 路径。
+
+### Windows x64
 
 Windows x64 需要 Git、Visual Studio 2022 的“使用 C++ 的桌面开发”工作负载、Windows SDK 和 CMake 3.22 或更新版本。项目使用 C++17 和静态 C++ 运行库。
 
@@ -57,6 +75,33 @@ VST3 对照覆盖 22.05、32、44.1、48、88.2、96 和 192 kHz。处理延迟�
 **发布包校验**　`Blessed-1.5.4-Win64.zip` 的 SHA-256 为 `b66fa4d5bd2fb02324c2414b04c6d42e87b26fe8d4b65280153ed1bd16ef589c`。
 
 ## 实时性能
+
+### macOS 独立版
+
+Mac 的箱头卷积直接使用 Accelerate 的实数 FFT，保持 JUCE 的交错步长，省去负频率镜像和多余的缩放、清零。独立版窗口最小化或完全遮挡时，界面计时器从 30 Hz 降到 5 Hz，暂停频谱数据传送和绘制。音频线程持续处理，自动增益和参考音频分析仍可完成。
+
+### 1.5.6 插件监听
+
+AU、VST3 与独立版共用低延迟处理。插件只在工程根节点保存 `lowLatency`，未保存该字段时按关闭处理。预设和 A/B 不保存监听设置，宿主参数仍为 65 个。插件初始化时预分配两条移调历史，首次开启短延迟后持续更新历史，以便平滑切换。
+
+从界面或工程切换时立即更新宿主延迟。开启后，处理器每秒在消息线程检查 50 次移调和音色参数，编辑器关闭时仍能跟踪自动化。宿主补偿生效时间取决于消息调度和宿主实现，不能保证自动化切换期间逐采样对齐。`checkHostedMonitoring` 覆盖开关、旁通、宿主通知、工程兼容和采样率变化。
+
+### 1.5.5 独立版监听
+
+独立版在 WORM 的 Shape 和 Low Dirt 之后读取长短两个延迟位置，给升调保留独立的连续输入历史。短路径保留约 1 ms 的噪声门预读及箱头处理时间。干声旁通、SHEEP 和 WORM 共享 8 ms 的交叉淡化。移调或低八度生效时，保留完整的基础延迟。输入菜单的选择只写入本地设置。1.5.5 的插件仍按原路径运行，宿主参数与延迟补偿不变。
+
+`FjordTests` 中的 `checkMonitoring` 验证多个采样率和缓冲大小下的旁通及湿声起点、箱体响应、SHEEP、移调切换和连续性。48 kHz 下普通监听为 59 点，标准模式为 371 点。底栏读取当前目标值，音频回调不发送宿主延迟变更通知。
+
+### 独立版性能基准
+
+用 `build-universal/FjordTests --benchmark` 测量音频处理。Apple M5 上优化前后交替各运行 5 次，取每轮平均处理时间的中位数。下表为 48 kHz、单路吉他输入、双声道输出的离线结果，每块单位为微秒。测量不包含 CoreAudio、界面绘制和硬件监听延迟。
+
+| 场景 | 缓冲帧数 | 优化前 | 优化后 |
+| --- | ---: | ---: | ---: |
+| WORM 默认 | 64 | 17.51 | 16.63 |
+| WORM 加 DOUBLE 和 TONE | 64 | 17.70 | 16.84 |
+| WORM 默认 | 128 | 23.87 | 23.01 |
+| WORM 并联八度，WHAMMY −5 | 128 | 43.40 | 41.81 |
 
 ### 版本间对照
 

@@ -318,6 +318,29 @@ void checkState (AmpProcessor& plugin)
     std::cout << "PASS Preset, host state, learned curve, embedded WAV after source removal\n";
 }
 
+void checkFactoryPresets (const File& folder)
+{
+    auto files = folder.findChildFiles (File::findFiles, true, "*.worm;*.blessed");
+    require (files.size() >= 6, "Incomplete Blessed preset library");
+    for (const auto& file : files)
+    {
+        Settings expected {};
+        for (auto wrapper : { AudioProcessor::wrapperType_Standalone, AudioProcessor::wrapperType_VST3,
+                              AudioProcessor::wrapperType_AudioUnit })
+        {
+            AudioProcessor::setTypeOfNextNewPlugin (wrapper);
+            auto app = std::make_unique<AmpProcessor>();
+            AudioProcessor::setTypeOfNextNewPlugin (AudioProcessor::wrapperType_Undefined);
+            require (app->openPreset (file), "Cannot read " + file.getFileName());
+            if (wrapper == AudioProcessor::wrapperType_Standalone)
+                expected = app->parameterValues();
+            else
+                require (app->parameterValues() == expected, "Inconsistent preset " + file.getFileName());
+        }
+    }
+    std::cout << "PASS " << files.size() << " factory presets across standalone, VST3 and AU processor modes\n";
+}
+
 void checkLocalPresets (AmpProcessor& plugin)
 {
     auto folder = File::getSpecialLocation (File::commonApplicationDataDirectory)
@@ -404,6 +427,166 @@ void checkDeviceMemory()
     std::cout << "PASS Standalone settings migration, channel masks, fallback and explicit device change\n";
 }
 
+void checkMonitoring()
+{
+    AudioProcessor::setTypeOfNextNewPlugin (AudioProcessor::wrapperType_Standalone);
+    auto app = std::make_unique<AmpProcessor>();
+    AudioProcessor::setTypeOfNextNewPlugin (AudioProcessor::wrapperType_Undefined);
+    require (app->lowLatency(), "Standalone monitoring should default to Low Latency");
+    auto& p = *app;
+    for (int rate : { 44100, 48000, 96000 })
+        for (int frames : { 32, 64, 128, 257 })
+        {
+            const int live = roundToInt (.001 * rate) + 11;
+            const int full = 11 + roundToInt (.0075 * rate);
+            p.prepareToPlay (rate, frames);
+            Samples block (2, frames);
+            auto impulse = [&] (bool enabled, bool dry)
+            {
+                p.setLowLatency (enabled);
+                p.setValue (power, dry ? 0.f : 1.f);
+                p.reset();
+                std::vector<float> out;
+                while ((int) out.size() < full + 2048)
+                {
+                    block.clear();
+                    if (out.empty()) block.setSample (0, 0, .5f);
+                    checkAudio (p, block);
+                    auto* data = block.getReadPointer (0);
+                    out.insert (out.end(), data, data + frames);
+                }
+                require (p.engine.monitoringLatency() == (enabled ? live : full), "Monitoring latency readout");
+                return out;
+            };
+            auto dry = impulse (true, true);
+            for (int i = 0; i < (int) dry.size(); ++i)
+                require (dry[(size_t) i] == (i == live ? .5f : 0.f), "Live bypass timing");
+            p.setValue (shapeOn, 0);
+            auto ref = impulse (false, false);
+            auto wet = impulse (true, false);
+            auto onset = [] (const std::vector<float>& audio)
+            {
+                float peak = 0;
+                for (auto x : audio) peak = std::max (peak, std::abs (x));
+                require (peak > .001f, "Silent monitoring path");
+                return (int) (std::find_if (audio.begin(), audio.end(),
+                        [peak] (float x) { return std::abs (x) > .01f * peak; }) - audio.begin());
+            };
+            require (onset (ref) - onset (wet) == full - live, "WORM wet signal wasn't advanced");
+            // Moving the impulse within an FFT block changes rounding.
+            // Measure error energy relative to the full impulse response.
+            double error = 0, energy = 0, peakError = 0;
+            for (int i = 0; i < 2048; ++i)
+            {
+                const double sample = ref[(size_t) (i + full - live)];
+                const double delta = wet[(size_t) i] - sample;
+                error += delta * delta;
+                energy += sample * sample;
+                peakError = std::max (peakError, std::abs (delta));
+            }
+            const double residual = std::sqrt (error / energy);
+            std::cout << "Residual " << residual << " peak " << peakError << "  ";
+            require (residual < .0001 && peakError < .00003, "Amp or cabinet changed during latency alignment");
+            std::cout << "Monitor " << rate << " Hz / " << frames << " frames, WORM onset "
+                      << onset (ref) << " -> " << onset (wet) << ", bypass " << live << "\n";
+        }
+
+    p.restoreDefaults();
+    p.prepareToPlay (48000, 64);
+    Samples block (2, 64);
+    auto checkTime = [&] (int expected)
+    {
+        block.clear();
+        checkAudio (p, block);
+        require (p.engine.monitoringLatency() == expected, "Incorrect automatic pitch lookahead");
+    };
+    checkTime (59);
+    p.setValue (whammy, normalise (whammy, -5));
+    checkTime (371);
+    p.setValue (pitchOn, 0);
+    checkTime (59);
+    p.setValue (pitchOn, 1);
+    p.setValue (whammy, normalise (whammy, 12));
+    checkTime (371);
+    p.setValue (voiceMode, 1);
+    checkTime (59);
+    p.setValue (voiceMode, 0);
+    p.setValue (whammy, .5f);
+    p.setValue (thicken, .2f);
+    checkTime (371);
+    p.restoreDefaults();
+    checkTime (59);
+
+    // The physical DI must arrive on the same sample for both models, even
+    // when WORM has a non-zero shift stored behind SHEEP.
+    p.setValue (whammy, normalise (whammy, 12));
+    p.setValue (voiceMode, 1);
+    for (int id : { modelOn, compOn, chorusOn, sheepDouble, verbOn }) p.setValue (id, 0);
+    p.reset();
+    block.clear();
+    block.setSample (0, 0, .25f);
+    checkAudio (p, block);
+    require (block.getSample (0, 59) == .25f, "SHEEP short path timing");
+    p.setValue (voiceMode, 0);
+    p.restoreDefaults();
+
+    // Compare against the unchanged plug-in path, including pitch splices
+    // after the history ring has wrapped.
+    auto host = std::make_unique<AmpProcessor>();
+    auto layout = host->getBusesLayout();
+    layout.getChannelSet (true, 0) = AudioChannelSet::mono();
+    require (host->setBusesLayout (layout), "Monitoring reference layout");
+    for (float interval : { -5.f, 7.f, 0.f })
+    {
+        for (auto* processor : { &p, host.get() })
+        {
+            processor->restoreDefaults();
+            processor->setValue (whammy, normalise (whammy, interval));
+            if (interval == 0) processor->setValue (thicken, .4f);
+            processor->prepareToPlay (48000, 64);
+        }
+        require (p.getLatencySamples() == 371 && host->getLatencySamples() == 371, "Pitch timing");
+        for (int b = 0; b < 240; ++b)
+        {
+            for (int i = 0; i < 64; ++i)
+                block.setSample (0, i, .15f * std::sin (.029f * (b * 64 + i)));
+            Samples reference (block);
+            checkAudio (p, block);
+            checkAudio (*host, reference);
+            for (int i = 0; i < 64; ++i)
+                require (std::abs (block.getSample (0, i) - reference.getSample (0, i)) < 1.e-5f,
+                         "Standalone shift changed the sound");
+        }
+    }
+    p.restoreDefaults();
+
+    // A held note exercises both read taps and reversals before a fade ends.
+    for (int id : { shapeOn, ampOn, cabOn }) p.setValue (id, 0);
+    p.reset();
+    float last = 0, worst = 0;
+    for (int b = 0; b < 320; ++b)
+    {
+        if (b == 32 || b == 45) p.setLowLatency (false);
+        if (b == 35 || b == 60) p.setLowLatency (true);
+        if (b == 80 || b == 160) p.setValue (whammy, normalise (whammy, 7.f));
+        if (b == 120 || b == 200) p.setValue (whammy, normalise (whammy, -5.f));
+        if (b == 100 || b == 140 || b == 180 || b == 220) p.setValue (whammy, .5f);
+        if (b == 240 || b == 280) p.setValue (thicken, .4f);
+        if (b == 260 || b == 300) p.setValue (thicken, 0);
+        for (int i = 0; i < 64; ++i)
+            block.setSample (0, i, .15f * std::sin (.029f * (b * 64 + i)));
+        checkAudio (p, block);
+        for (int i = 0; i < 64; ++i)
+        {
+            const float x = block.getSample (0, i);
+            worst = std::max (worst, std::abs (x - last));
+            last = x;
+        }
+    }
+    require (worst > .001f && worst < .02f, "Click on monitoring transition");
+    std::cout << "PASS Standalone latency, pitch fallback and tap changes, max step " << worst << "\n";
+}
+
 void checkGuitarInputs()
 {
     using Source = AmpProcessor::InputSource;
@@ -411,6 +594,8 @@ void checkGuitarInputs()
     auto app = std::make_unique<AmpProcessor>();
     AudioProcessor::setTypeOfNextNewPlugin (AudioProcessor::wrapperType_Undefined);
     require (app->standalone() && app->getInputSource() == Source::mono1, "Standalone guitar default");
+    // Compare the original timing against a hosted processor below.
+    app->setLowLatency (false);
     app->prepareToPlay (48000, 512);
     Samples audio (2, 512);
     auto checkRouting = [&] (float in1, float in2, float left, float right)
@@ -767,6 +952,10 @@ void checkSteps()
         parameter.setValue (parameter.getValueForText ("6.47"));
         require (parameter.getCurrentValueAsText() == "6.5", "Typed Tone value was not rounded");
     }
+    auto& rate = *plugin->params[chorusRate];
+    require (rate.getNumSteps() == 251, "Chorus Rate step count");
+    rate.setValue (1.f);
+    require (rate.getValue() == 1.f, "AU Chorus Rate endpoint");
     auto& spacing = *plugin->params[spread];
     require (spacing.isDiscrete() && spacing.getNumSteps() == 3, "Double must be discrete");
     for (int i = 0; i <= 100; ++i)
@@ -1062,6 +1251,94 @@ Button& findButton (Component& panel, const String& name)
     throw std::runtime_error (("Missing button " + name).toStdString());
 }
 
+void checkHostedMonitoring()
+{
+    struct Listener final : AudioProcessorListener
+    {
+        void audioProcessorParameterChanged (AudioProcessor*, int, float) override {}
+        void audioProcessorChanged (AudioProcessor* p, const ChangeDetails& d) override
+        {
+            if (d.latencyChanged) delays.push_back (p->getLatencySamples());
+        }
+        std::vector<int> delays;
+    };
+
+    for (auto type : { AudioProcessor::wrapperType_AudioUnit, AudioProcessor::wrapperType_VST3 })
+    {
+        auto create = [type]
+        {
+            AudioProcessor::setTypeOfNextNewPlugin (type);
+            auto p = std::make_unique<AmpProcessor>();
+            AudioProcessor::setTypeOfNextNewPlugin (AudioProcessor::wrapperType_Undefined);
+            return p;
+        };
+        Listener listener;
+        auto p = create();
+        p->prepareToPlay (48000, 64);
+        require (! p->lowLatency() && p->getLatencySamples() == 371, "Standard insert default");
+        p->addListener (&listener);
+        {
+            std::unique_ptr<AudioProcessorEditor> editor (p->createEditor());
+            auto& button = findButton (*editor->getChildComponent (0), "Low Latency");
+            button.onClick();
+            require (button.getToggleState() && p->lowLatency() && p->getLatencySamples() == 59,
+                     "Monitoring switch did not notify host");
+        }
+        auto verify = [&] (int delay)
+        {
+            // Exercise host automation with no editor attached.
+            for (int retry = 0; retry < 20 && p->getLatencySamples() != delay; ++retry)
+                MessageManager::getInstance()->runDispatchLoopUntil (20);
+            require (p->getLatencySamples() == delay, "Stale plug-in latency");
+            require (p->engine.monitoringLatency() == delay, "Stale latency while stopped");
+            p->reset();
+            Samples audio (2, 64);
+            MidiBuffer midi;
+            for (int start = 0; start <= delay; start += 64)
+            {
+                audio.clear();
+                if (start == 0) audio.setSample (1, 0, .25f);
+                p->processBlockBypassed (audio, midi);
+                for (int i = 0; i < 64; ++i)
+                    require (audio.getSample (1, i) == (start + i == delay ? .25f : 0.f),
+                             "Host bypass compensation");
+            }
+            require (p->engine.monitoringLatency() == delay, "Host and DSP timing differ");
+        };
+        verify (59);
+        MemoryBlock state;
+        p->getStateInformation (state);
+        auto recalled = create();
+        recalled->setStateInformation (state.getData(), (int) state.getSize());
+        recalled->prepareToPlay (48000, 64);
+        require (recalled->lowLatency() && recalled->getLatencySamples() == 59, "Monitoring state before prepare");
+        p->params[whammy]->setValueNotifyingHost (normalise (whammy, -5.f));
+        verify (371);
+        p->params[voiceMode]->setValueNotifyingHost (1);
+        verify (59);
+        p->params[voiceMode]->setValueNotifyingHost (0);
+        verify (371);
+        p->params[pitchOn]->setValueNotifyingHost (0);
+        verify (59);
+        require (listener.delays == std::vector<int> { 59, 371, 59, 371, 59 }, "Host latency notifications");
+        p->removeListener (&listener);
+        auto old = ValueTree::readFromData (state.getData(), state.getSize());
+        old.removeProperty ("lowLatency", nullptr);
+        MemoryOutputStream legacy;
+        old.writeToStream (legacy);
+        p->setStateInformation (legacy.getData(), (int) legacy.getDataSize());
+        require (! p->lowLatency(), "Legacy project inherited short delay");
+        verify (371);
+        p->setStateInformation (state.getData(), (int) state.getSize());
+        verify (59);
+        p->prepareToPlay (96000, 128);
+        verify (107);
+        p->setLowLatency (false);
+        verify (731);
+    }
+    std::cout << "PASS AU and VST3 editor, PDC, automation, bypass, project recall and rate changes\n";
+}
+
 void checkRuler (AmpProcessor& plugin, Component& view, int id)
 {
     auto drag = [&] (Point<float> start, Point<float> end, int modifiers = ModifierKeys::leftButtonModifier)
@@ -1126,6 +1403,16 @@ void checkSpectrumScale()
     OutputSpectrum graph (*plugin, accent);
     graph.setSize (274, 239);
     Samples signal (2, 4096);
+    signal.clear();
+    auto& feed = plugin->engine.outputFeed;
+    feed.push (signal, 2);
+    require (graph.setSuspended (true) && ! feed.enabled && feed.fifo.getNumReady() == 0, "Suspend display");
+    feed.push (signal, 2);
+    require (feed.fifo.getNumReady() == 0 && ! graph.setSuspended (true), "Hidden spectrum received audio");
+    graph.selectView (OutputSpectrum::eq);
+    require (graph.setSuspended (false) && ! feed.enabled, "Resumed EQ must not request audio");
+    graph.selectView (OutputSpectrum::spectrum);
+    require (feed.enabled, "Resume spectrum");
     for (int rate : { 44100, 48000, 96000, 192000 })
     {
         plugin->prepareToPlay (rate, signal.getNumSamples());
@@ -1797,6 +2084,11 @@ int main (int argc, char** argv)
     try
     {
         juce::ScopedJuceInitialiser_GUI init;
+        if (argc == 3 && juce::String (argv[1]) == "--presets")
+        {
+            checkFactoryPresets (juce::File::getCurrentWorkingDirectory().getChildFile (argv[2]));
+            return 0;
+        }
         if (argc == 6 && juce::String (argv[1]) == "--match")
         {
             auto cwd = juce::File::getCurrentWorkingDirectory();
@@ -1843,6 +2135,8 @@ int main (int argc, char** argv)
         checkReactivation (*plugin);
         checkDeviceMemory();
         checkGuitarInputs();
+        checkMonitoring();
+        checkHostedMonitoring();
         checkDouble();
         checkSteps();
         checkResponse();

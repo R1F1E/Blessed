@@ -138,21 +138,27 @@ public:
 
     ~OutputSpectrum() override { feed.enabled.store (false); }
 
+    bool setSuspended (bool pause)
+    {
+        if (suspended == pause) return false;
+        suspended = pause;
+        resetFeed();
+        return true;
+    }
+
     void selectView (View next)
     {
         if (next == mode) return;
         mode = next;
         gridImage = {};
-        feed.enabled.store (false);
-        feed.fifo.finishedRead (feed.fifo.getNumReady());
-        feed.enabled.store (mode == spectrum);
-        sampleRate = 0;
+        resetFeed();
         update();
         repaint();
     }
 
     void update()
     {
+        if (suspended) return;
         const double rate = feed.sampleRate.load();
         if (mode != spectrum)
         {
@@ -281,6 +287,14 @@ private:
     static constexpr float plotLeft = 28, plotRight = 246, plotWidth = plotRight - plotLeft;
     static constexpr float zeroDb = 131, rowHeight = 36;
     static constexpr float bottom = 207, height = 132, depthX = 24, depthY = 36;
+
+    void resetFeed()
+    {
+        feed.enabled.store (false);
+        feed.fifo.finishedRead (feed.fifo.getNumReady());
+        sampleRate = 0;
+        feed.enabled.store (! suspended && mode == spectrum);
+    }
 
     void setRate (double rate)
     {
@@ -566,7 +580,7 @@ private:
     const juce::Colour& accent;
     View mode = spectrum;
     int dbStep = 6;
-    bool wasDI = false;
+    bool wasDI = false, suspended = false;
     float span = 1, binRatio = 1;
     std::array<float, columns> frequencies {}, tiltDb {};
     EqResponse response;
