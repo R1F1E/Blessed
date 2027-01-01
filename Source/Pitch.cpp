@@ -142,8 +142,9 @@ float PitchShifter::read (float delay) const
     const int offset = (int) std::floor (delay);
     const float u = delay - (float) offset;
     const int pos = cursor - offset;
-    const float a = ring[(size_t) ((pos + 1) & mask)];
     const float b = ring[(size_t) (pos & mask)];
+    if (u == 0.f) return b; // Exact octave shifts often land on whole samples.
+    const float a = ring[(size_t) ((pos + 1) & mask)];
     const float c = ring[(size_t) ((pos - 1) & mask)];
     const float d = ring[(size_t) ((pos - 2) & mask)];
     const float m = .5f * (c - a), n = .5f * (d - b);
@@ -158,6 +159,7 @@ int PitchShifter::findSplice (float lag, int previewSamples, bool up, int search
     if (up) last = std::min (last, sinceAttack + lookahead);
     if (! up && origin <= last)
         return 0;
+    if (last < window) return window - origin;
 
     // Delay is relative to the latency-compensated output timeline. The
     // search itself only reads samples that have already arrived.
@@ -165,6 +167,37 @@ int PitchShifter::findSplice (float lag, int previewSamples, bool up, int search
     const auto* reference = windowAt (referenceDelay);
     const auto referenceStart = prefixBefore (referenceDelay);
     const auto referenceSum = prefixBefore (referenceDelay - window) - referenceStart;
+    // A monotone contour can otherwise tighten the cutoff at every lag.
+    // Only use the far endpoint as an upper bound, never as a tie-breaker.
+    const auto* farEnd = windowAt (previewSamples + last);
+    float ceiling = 0;
+    for (int i = 0; i < window; ++i)
+    {
+        const auto d = reference[i] - farEnd[i];
+        ceiling += d * d;
+    }
+    // Tighten the mean bound for similar contours. Disjoint equal-length
+    // intervals may omit a few end samples, which only lowers the bound.
+    constexpr int segments = 16;
+    const int length = window / segments;
+    double sums[segments];
+    for (int k = 0; k < segments; ++k)
+        sums[k] = prefixBefore (referenceDelay - (k + 1) * length)
+                - prefixBefore (referenceDelay - k * length);
+    const auto tooFar = [&] (int delay, float limit, double start)
+    {
+        double error = 0;
+        for (int k = 0; k < segments; ++k)
+        {
+            const double difference = sums[k] - (prefixBefore (delay - (k + 1) * length)
+                                                - prefixBefore (delay - k * length));
+            error += difference * difference;
+        }
+        // Leave slack for the ordered float sum and cancellation in
+        // differences of long-running double prefix sums.
+        const double slack = (1 + std::abs (start) + std::abs (referenceStart)) * 1.e-10;
+        return error > (double) limit * (length + .05) + slack * slack;
+    };
     const int q1 = window / 4, q2 = window / 2, q3 = 3 * window / 4;
     const auto first = prefixBefore (referenceDelay - q1) - referenceStart;
     const auto middle = prefixBefore (referenceDelay - q2) - referenceStart;
@@ -179,6 +212,7 @@ int PitchShifter::findSplice (float lag, int previewSamples, bool up, int search
         const double start = prefixBefore (delay);
         const double delta = referenceSum - (prefixBefore (delay - window) - start);
         if (delta * delta > (double) best * (window + .01)) continue;
+        if (candidate != last && tooFar (delay, std::min (ceiling, best), start)) continue;
 
         // Similar means can hide a poor match between opposite wave slopes.
         // Bound each quarter separately before doing a sample-by-sample scan.

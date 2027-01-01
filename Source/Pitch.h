@@ -53,6 +53,7 @@ private:
     int findSplice (float lag, int previewSamples, bool up, int searchLimit) const;
     const float* windowAt (int lag) const;
     double prefixBefore (int delay) const;
+    friend struct PitchBoundTest;
     void store (float input);
 
     Head main, octave;
