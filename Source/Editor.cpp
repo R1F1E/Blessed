@@ -1673,17 +1673,24 @@ private:
     {
         updateAutoInput();
         checkReader();
+        // Hosts may keep a plug-in editor alive while its window is hidden.
+        // Leave unattached editors active for off-screen rendering.
+        auto* peer = getPeer();
+        bool hidden = ! isVisible() || (peer != nullptr && (! isShowing() || peer->isMinimised()));
        #if JUCE_MAC
-        if (plugin.standalone())
-        {
-            auto* peer = getPeer();
-            const bool hidden = peer != nullptr && (! isShowing() || windowIsOccluded (peer->getNativeHandle()));
-            if (outputSpectrum.setSuspended (hidden)) startTimerHz (hidden ? 5 : 30);
-            // Keep Auto Gain and file analysis responsive without running
-            // display FFTs or polling the mouse when the window is covered.
-            if (hidden) return;
-        }
+        if (peer != nullptr && ! hidden) hidden = windowIsOccluded (peer->getNativeHandle());
        #endif
+        if (outputSpectrum.setSuspended (hidden)) startTimerHz (hidden ? 5 : 30);
+        // Learning can finish while hidden. Notify the host of the new
+        // profile even if the editor is closed before its next repaint.
+        const bool toneChanged = toneRevision != plugin.engine.capture.revision.load();
+        const bool referenceChanged = referenceRevision != plugin.engine.reference.revision.load();
+        if (revision != plugin.uiRevision.load() || toneChanged || referenceChanged)
+            syncLabels();
+        updateCapture (plugin.engine.capture, *learnButton, toneChanged, "DI profile learned");
+        updateCapture (plugin.engine.reference, *refLearn, referenceChanged,
+                       "Reference matched   |   Click BEFORE and AFTER to compare");
+        if (hidden) return;
         outputSpectrum.update();
         const auto rate = plugin.engine.outputFeed.sampleRate.load();
         const auto delay = plugin.engine.monitoringLatency();
@@ -1699,8 +1706,8 @@ private:
         auto& meters = plugin.engine.meters;
         if (meters.rawInputAtLimit.exchange (false))
         {
+            if (peakTicks == 0) repaint (0, 806, panelWidth, 32);
             peakTicks = 60;
-            repaint (0, 806, panelWidth, 32);
         }
         else if (peakTicks > 0 && --peakTicks == 0)
             repaint (0, 806, panelWidth, 32);
@@ -1719,16 +1726,14 @@ private:
         if (! showingSheep) detector->recordPeak (diPeak);
         inMeter->updateLevels (levelIn, diPeak);
         outMeter->updateLevels (levelOut, outPeak);
-        const bool toneChanged = toneRevision != plugin.engine.capture.revision.load();
-        const bool referenceChanged = referenceRevision != plugin.engine.reference.revision.load();
-        if (revision != plugin.uiRevision.load() || toneChanged || referenceChanged)
-            syncLabels();
-        updateCapture (plugin.engine.capture, *learnButton, toneChanged, "DI profile learned");
-        updateCapture (plugin.engine.reference, *refLearn, referenceChanged,
-                       "Reference matched   |   Click BEFORE and AFTER to compare");
-        if (meters.tuner.load() == preset->isVisible())
-            preset->setVisible (! meters.tuner.load());
-        if (meters.tuner.load()) repaint (535, 4, 206, 75);
+        const bool tuning = meters.tuner.load();
+        const float hz = tuning ? meters.tuningHz.load() : 0.f;
+        if (tuning == preset->isVisible() || hz != lastTunerHz)
+        {
+            lastTunerHz = hz;
+            preset->setVisible (! tuning);
+            repaint (535, 4, 206, 75);
+        }
         if (adviceTicks > 0) --adviceTicks;
         if (adviceTicks == 0)
         {
@@ -2069,6 +2074,7 @@ private:
    #endif
     int factoryEnd = 0;
     Array<File> library;
+    float lastTunerHz = 0;
     int stockCount = 0, revision = 0, adviceTicks = 0, peakTicks = 0;
     unsigned toneRevision = 0, referenceRevision = 0;
     std::array<float, 2> levelIn {}, levelOut {};
