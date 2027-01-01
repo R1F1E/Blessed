@@ -1154,7 +1154,7 @@ void Engine::render (Samples& io, const Settings& v, bool hostBypass, bool singl
     {
         // Before first opt-in the standard head holds the preview history
         // of a rising note. Keep that head playing throughout the fade.
-        if (activePitch.ratio > 1)
+        if (activePitch.standardRatio > 1)
         {
             static_assert (std::is_nothrow_swappable_v<PitchShifter>);
             for (auto& voice : voices)
@@ -1417,7 +1417,12 @@ void Engine::processWorm (int count, const Settings& v)
     }
     const float pitchRatio = activePitch.ratio;
     const float octaveAmount = activePitch.lower;
-    const bool preview = pitchRatio > 1;
+    // A preset or automation can change the interval during the fade.
+    // Only the incoming live heads should follow the new interval.
+    if (timing == Timing::standard) activePitch.standardRatio = pitchRatio;
+    if (timing == Timing::up) activePitch.liveUpUnison = pitchRatio == 2.f;
+    const float standardRatio = activePitch.standardRatio;
+    const bool preview = standardRatio > 1;
     const bool fast = v[latency] >= .5f;
     // THICKEN or CLEANSE may change at the same instant as the
     // direction. Fade the voice levels as well as the read positions.
@@ -1427,6 +1432,7 @@ void Engine::processWorm (int count, const Settings& v)
     activePitch.started = true;
     const bool useOctave = running (octaveGain);
     const float octaveRatio = useOctave ? .5f * pitchRatio : 1.f;
+    const float standardOctave = useOctave ? .5f * standardRatio : 1.f;
     const bool dirty = running (dirtMix);
     const bool parallelVoice = amplify && activePitch.parallel && useOctave;
     const auto combine = [this] (float upper, float lower, size_t i)
@@ -1510,7 +1516,7 @@ void Engine::processWorm (int count, const Settings& v)
             float pitched = early * live, thick = 0;
             if (const float full = w.standard(); full > 0)
             {
-                const auto pair = shifter->tick (shaped, pitchRatio, octaveRatio, preview, onset, fast);
+                const auto pair = shifter->tick (shaped, standardRatio, standardOctave, preview, onset, fast);
                 pitched += full * pair.first;
                 thick = full * pair.second;
             }
@@ -1529,8 +1535,11 @@ void Engine::processWorm (int count, const Settings& v)
             const float aligned = previousOctave;
             previousOctave = thick;
             if (++voice.octaveCursor == (int) voice.octaveDelay.size()) voice.octaveCursor = 0;
-            // The unison return at +12 already has the full dry-path delay.
-            const float serialOctave = pitchRatio == 2.f ? thick : aligned;
+            // The +12 octave is already aligned. Fade its seven-sample
+            // offset with the corresponding heads on a direction change.
+            const float unison = (standardRatio == 2.f ? w.standard() : 0.f)
+                               + (activePitch.liveUpUnison ? w.up : 0.f);
+            const float serialOctave = unison >= 1.f ? thick : mix (aligned, thick, unison);
             const float sum = combine (pitched, serialOctave, (size_t) i);
             octave[i] = thick;
             ampDry.setSample (ch, i, delaySample (sum, voice.ampDelay, voice.ampCursor));

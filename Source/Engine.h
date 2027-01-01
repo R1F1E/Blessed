@@ -302,8 +302,8 @@ private:
     bool monitoring = false;
     struct PitchMix
     {
-        float ratio = 1, lower = 0;
-        bool parallel = false, started = false;
+        float ratio = 1, standardRatio = 1, lower = 0;
+        bool parallel = false, started = false, liveUpUnison = false;
     } activePitch;
     juce::SmoothedValue<float> upperGain, octaveGain;
     std::array<float, chunkSize> upperRamp {}, octaveRamp {};

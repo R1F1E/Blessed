@@ -1459,11 +1459,19 @@ void checkHostedMonitoring()
             return p;
         };
         // Opt in while sounding a note, without resetting either read head.
-        constexpr struct { float shift, octave, shape, dirtLevel; } notes[] {
-            { 12, 0, 0, 0 }, { -12, 0, 0, 0 }, { -5, 0, 1, .15f },
-            { 0, 0, 1, 0 }, { 0, .5f, 1, .15f }, { 0, 1, 1, 0 }
+        struct HeldNote
+        {
+            float initial, shift, octave, shape, dirtLevel;
+            int changeBlock = 128;
         };
-        for (const auto& [shift, octave, shape, dirtLevel] : notes)
+        constexpr HeldNote notes[] {
+            { 12, 12, 0, 0, 0 }, { -12, -12, 0, 0, 0 }, { -5, -5, 0, 1, .15f },
+            { 0, 0, 0, 1, 0 }, { 0, 0, .5f, 1, .15f }, { 0, 0, 1, 1, 0 },
+            // Change direction on the same block as opt-in or one block later.
+            { 0, 12, 0, 0, 0 }, { 0, 12, 0, 0, 0, 129 }, { 12, -12, 0, 0, 0 },
+            { 12, -12, 1, 0, 0 }, { -12, 12, 1, 0, 0 }
+        };
+        for (const auto& [initial, shift, octave, shape, dirtLevel, changeBlock] : notes)
         {
             auto held = create();
             for (int id : { matchOn, ampOn, cabOn, gate })
@@ -1471,19 +1479,20 @@ void checkHostedMonitoring()
             held->setValue (shapeOn, shape);
             held->setValue (dirt, dirtLevel);
             held->setValue (thicken, octave);
-            held->setValue (whammy, normalise (whammy, shift));
+            held->setValue (whammy, normalise (whammy, initial));
             held->prepareToPlay (48000, 64);
             require (held->getLatencySamples() == 371, "Wrong initial held-note latency");
             Samples audio (2, 64);
-            const float amplitude = shift > 0 ? .1f : .2f;
             int quiet = 0, longest = 0;
             float previous = 0, jump = 0;
             for (int block = 0; block < 144; ++block)
             {
+                if (block == changeBlock && shift != initial)
+                    held->setValue (whammy, normalise (whammy, shift));
                 if (block == 128) held->setLowLatency (true);
                 for (int i = 0; i < 64; ++i)
                     for (int ch = 0; ch < 2; ++ch)
-                        audio.setSample (ch, i, amplitude * std::sin (.029f * (block * 64 + i)));
+                        audio.setSample (ch, i, .2f * std::sin (.029f * (block * 64 + i)));
                 checkAudio (*held, audio);
                 if (block == 127) require (audio.getMagnitude (0, 64) > .025f, "Missing sustained note");
                 for (int i = 0; i < 64; ++i)
@@ -1499,11 +1508,14 @@ void checkHostedMonitoring()
                 }
             }
             const int delay = shift > 0 ? 190 : 59;
+            for (int retry = 0; retry < 20 && held->getLatencySamples() != delay; ++retry)
+                MessageManager::getInstance()->runDispatchLoopUntil (20);
             require (held->getLatencySamples() == delay && held->engine.monitoringLatency() == delay,
                      "Wrong held-note monitoring latency");
-            std::cout << "First pitch transition " << shift << ", octave " << octave
-                      << ", silent samples " << longest << ", largest step " << jump << "\n";
-            require (longest < 8 && jump < .03f, "First live pitch switch interrupted a held note");
+            std::cout << "First pitch transition " << initial << " -> " << shift << " at " << changeBlock
+                      << ", octave " << octave << ", silent samples " << longest << ", largest step " << jump << "\n";
+            const float stepLimit = octave == 1 ? .01f : .03f;
+            require (longest < 8 && jump < stepLimit, "First live pitch switch interrupted a held note");
         }
         Listener listener;
         auto p = create();
