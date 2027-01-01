@@ -123,6 +123,20 @@ double AmpTone::correction (StackState& state, const Network& circuit, double sa
     return dot (circuit.output, actual) - dot (reference.output, nominal);
 }
 
+void AmpTone::trackNoon (Channel& ch, float input, float clipped) const noexcept
+{
+    // Both corrections are zero until the first tone sweep. Advance the
+    // independent capacitor histories together, off the clipping dependency.
+    auto& a = ch.loading.reference;
+    auto& b = ch.stack.reference;
+    const double x = (input + dot (reference.output, a)) * referenceGain;
+    const double y = (clipped + dot (reference.output, b)) * referenceGain;
+    const Vector u { x - a[0], x - a[1], x - a[2] };
+    const Vector v { y - b[0], y - b[1], y - b[2] };
+    reference.advance (a, u);
+    reference.advance (b, v);
+}
+
 float AmpTone::beforeClip (Channel& ch, const Frame& frame, float sample) const noexcept
 {
     // Partial interstage loading changes which part of the note clips first.

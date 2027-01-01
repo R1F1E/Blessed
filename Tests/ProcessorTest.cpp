@@ -910,6 +910,42 @@ void benchmark (int rate, int blockSize, int semitones, int channels = 2,
 
 void checkAmpStages()
 {
+    // Exercise different histories for the two parallel voices. A missed
+    // capacitor update becomes audible on the first move away from noon.
+    {
+        AmpTone model;
+        model.prepare (96000);
+        AmpTone::Channel regular[2], paired[2];
+        std::array<AmpTone::Frame, 32> scratch;
+        Random random (7138);
+        for (int block = 0; block < 180; ++block)
+        {
+            if (block == 50) model.set (.4f, .63f, .7f, .5f, false);
+            if (block == 110) model.set (.5f, .5f, .5f, .5f, false);
+            const auto frames = model.render (scratch.data(), 32);
+            for (int lane = 0; lane < 2; ++lane)
+            {
+                const bool fast = model.linkedAtNoon (paired[lane], frames);
+                require (fast == (block < 50), "Noon path used after a tone change");
+                for (int i = 0; i < 32; ++i)
+                {
+                    const float x = random.nextFloat() - .5f, y = random.nextFloat() - .5f;
+                    const float a = model.beforeClip (regular[lane], frames[i], x);
+                    const float b = model.afterClip (regular[lane], frames[i], y);
+                    if (fast)
+                    {
+                        model.trackNoon (paired[lane], x, y);
+                        require (a == x && b == y, "Non-neutral tone at noon");
+                    }
+                    else
+                    {
+                        require (a == model.beforeClip (paired[lane], frames[i], x)
+                                 && b == model.afterClip (paired[lane], frames[i], y), "Parallel tone history mismatch");
+                    }
+                }
+            }
+        }
+    }
     AmpTone tone;
     tone.prepare (48000);
     tone.set (.8f, .25f, .75f, 1.f, true);

@@ -239,7 +239,7 @@ private:
     std::array<AmpTone::Channel, 2> toneChannels;
     bool separateChannels = false;
     float powerSmoothing = 0;
-    Samples key, sum;
+    Samples key;
 };
 
 class Engine
