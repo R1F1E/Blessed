@@ -788,8 +788,7 @@ void Amplifier::prepare (const Calibration& bank, const juce::dsp::ProcessSpec& 
     for (auto& band : bands)
         band.audio.setSize ((int) spec.numChannels, (int) spec.maximumBlockSize);
     for (auto& clip : clippers) clip.prepare();
-    for (auto* block : { &key, &sum })
-        block->setSize ((int) spec.numChannels, (int) spec.maximumBlockSize);
+    key.setSize ((int) spec.numChannels, (int) spec.maximumBlockSize);
     powerSmoothing = (float) (1 - std::exp (-1 / (spec.sampleRate * .010)));
 }
 
@@ -837,6 +836,16 @@ void Amplifier::process (Samples& buffer, int count, const Calibration& bank, co
         auto& clip = clippers[(size_t) ch];
         auto& circuit = toneChannels[(size_t) ch];
         auto* x = buffer.getWritePointer (ch);
+        if (tone.linkedAtNoon (circuit, frames))
+        {
+            for (int i = 0; i < count; ++i)
+            {
+                const float before = x[i];
+                x[i] = clip.tick (before, gain[i]);
+                tone.trackNoon (circuit, before, x[i]);
+            }
+            continue;
+        }
         for (int i = 0; i < count; ++i)
         {
             const float driven = tone.beforeClip (circuit, frames[i], x[i]);
@@ -847,9 +856,11 @@ void Amplifier::process (Samples& buffer, int count, const Calibration& bank, co
     // Three phase-aligned outputs. The sidechain filters only the detector,
     // keeping the reconstruction phase and the stereo image intact.
     crossover.process (buffer, count, channels, { &bands[0].audio, &bands[1].audio, &bands[2].audio }, paired);
-    sum.clear (0, count);
-    auto* sumLeft = sum.getWritePointer (0);
-    auto* sumRight = channels == 2 ? sum.getWritePointer (1) : nullptr;
+    // The crossover consumed this amp's input. Reuse it for the linked
+    // three-band sum, keeping the parallel octave's history independent.
+    for (int ch = 0; ch < channels; ++ch) buffer.clear (ch, 0, count);
+    auto* sumLeft = buffer.getWritePointer (0);
+    auto* sumRight = channels == 2 ? buffer.getWritePointer (1) : nullptr;
     for (size_t b = 0; b < bands.size(); ++b)
     {
         auto& band = bands[b];
@@ -875,14 +886,13 @@ void Amplifier::process (Samples& buffer, int count, const Calibration& bank, co
             if (sumRight != nullptr) sumRight[i] += bandRight[i] * multiplier;
         }
     }
-    if (bank.ampOutputGain != 1.f)
-        sum.applyGain (0, count, bank.ampOutputGain);
     for (int ch = 0; ch < channels; ++ch)
     {
         auto* x = buffer.getWritePointer (ch);
-        const auto* power = sum.getReadPointer (ch);
+        if (bank.ampOutputGain != 1.f)
+            juce::FloatVectorOperations::multiply (x, bank.ampOutputGain, count);
         for (int i = 0; i < count; ++i)
-            x[i] = tone.powerStage (toneChannels[(size_t) ch], frames[i], power[i]);
+            x[i] = tone.powerStage (toneChannels[(size_t) ch], frames[i], x[i]);
     }
     if (paired) buffer.copyFrom (1, 0, buffer, 0, 0, count);
 }

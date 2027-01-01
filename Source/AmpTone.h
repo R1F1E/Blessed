@@ -46,6 +46,11 @@ public:
     void prepare (double sampleRate);
     void set (float bass, float mid, float treble, float presence, bool immediate);
     Block render (Frame* scratch, int count) noexcept;
+    bool linkedAtNoon (const Channel& ch, Block block) const noexcept
+    {
+        return block.stride == 0 && block[0].circuit.neutral && ch.loading.linked && ch.stack.linked;
+    }
+    void trackNoon (Channel&, float input, float clipped) const noexcept;
     float beforeClip (Channel&, const Frame&, float sample) const noexcept;
     float afterClip (Channel&, const Frame&, float sample) const noexcept;
     float powerStage (Channel&, const Frame&, float sample) const noexcept;
