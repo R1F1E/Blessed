@@ -1121,7 +1121,7 @@ public:
                 notifyStateChange();
                 showLatencyMode();
             });
-            latencyKey->setTooltip ("Low latency monitoring for this insert. Pitch shifting uses standard timing.");
+            latencyKey->setTooltip ("Low latency monitoring for this insert. Upward shifts need extra lookahead.");
         }
         autoInput = addKey ("Auto gain", Key::action, { 212, 749, 114, 40 }, [this]
         {
@@ -1576,8 +1576,8 @@ private:
             return view != nullptr && view->isVisible() && view->isMouseOverOrDragging (true);
         };
         if (latencyKey != nullptr && latencyKey->isMouseOver())
-            return plugin.lowLatency() && ! plugin.useShortDelay (plugin.parameterValues())
-                ? "Standard delay while shifting pitch"
+            return plugin.timingFor (plugin.parameterValues()) == Engine::Timing::up
+                ? "Low latency   /   Extra lookahead for pitch up"
                 : "LOW LATENCY   |   Switch before recording. Your DAW may recalculate timing.";
         if (plugin.audioInterface.warning.isNotEmpty()) return plugin.audioInterface.warning;
         if (value (bypass) > 0) return "HOST BYPASS   |   Enable the insert in your DAW to hear processing";
@@ -1877,8 +1877,9 @@ private:
     void showLatencyMode()
     {
         advise (! plugin.lowLatency() ? "Standard latency"
-                : plugin.useShortDelay (plugin.parameterValues()) ? "Low latency monitoring"
-                : "Low latency enabled   /   Standard delay while shifting pitch");
+                : plugin.timingFor (plugin.parameterValues()) == Engine::Timing::up
+                    ? "Low latency   /   Extra lookahead for pitch up"
+                    : "Low latency monitoring");
     }
 
     void inputMenu()

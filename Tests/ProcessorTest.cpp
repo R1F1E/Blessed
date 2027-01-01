@@ -502,18 +502,18 @@ void checkMonitoring()
     };
     checkTime (59);
     p.setValue (whammy, normalise (whammy, -5));
-    checkTime (371);
+    checkTime (59);
     p.setValue (pitchOn, 0);
     checkTime (59);
     p.setValue (pitchOn, 1);
     p.setValue (whammy, normalise (whammy, 12));
-    checkTime (371);
+    checkTime (190);
     p.setValue (voiceMode, 1);
     checkTime (59);
     p.setValue (voiceMode, 0);
     p.setValue (whammy, .5f);
     p.setValue (thicken, .2f);
-    checkTime (371);
+    checkTime (59);
     p.restoreDefaults();
     checkTime (59);
 
@@ -530,6 +530,7 @@ void checkMonitoring()
     p.setValue (voiceMode, 0);
     p.restoreDefaults();
 
+    p.setLowLatency (false);
     // Compare against the unchanged plug-in path, including pitch splices
     // after the history ring has wrapped.
     auto host = std::make_unique<AmpProcessor>();
@@ -560,7 +561,8 @@ void checkMonitoring()
     }
     p.restoreDefaults();
 
-    // A held note exercises both read taps and reversals before a fade ends.
+    p.setLowLatency (true);
+    // A held note exercises all read taps and reversals before a fade ends.
     for (int id : { shapeOn, ampOn, cabOn }) p.setValue (id, 0);
     p.reset();
     float last = 0, worst = 0;
@@ -572,6 +574,8 @@ void checkMonitoring()
         if (b == 120 || b == 200) p.setValue (whammy, normalise (whammy, -5.f));
         if (b == 100 || b == 140 || b == 180 || b == 220) p.setValue (whammy, .5f);
         if (b == 240 || b == 280) p.setValue (thicken, .4f);
+        if (b == 300 || b == 307) p.setValue (whammy, normalise (whammy, 7.f));
+        if (b == 304 || b == 315) p.setValue (whammy, normalise (whammy, -5.f));
         if (b == 260 || b == 300) p.setValue (thicken, 0);
         for (int i = 0; i < 64; ++i)
             block.setSample (0, i, .15f * std::sin (.029f * (b * 64 + i)));
@@ -584,7 +588,115 @@ void checkMonitoring()
         }
     }
     require (worst > .001f && worst < .02f, "Click on monitoring transition");
-    std::cout << "PASS Standalone latency, pitch fallback and tap changes, max step " << worst << "\n";
+    std::cout << "PASS Standalone latency, pitch monitoring and tap changes, max step " << worst << "\n";
+}
+
+void checkLivePitch()
+{
+    AudioProcessor::setTypeOfNextNewPlugin (AudioProcessor::wrapperType_Standalone);
+    auto p = std::make_unique<AmpProcessor>();
+    AudioProcessor::setTypeOfNextNewPlugin (AudioProcessor::wrapperType_Undefined);
+    for (int id : { shapeOn, ampOn, cabOn, matchOn }) p->setValue (id, 0);
+    const double tau = MathConstants<double>::twoPi;
+    for (int rate : { 44100, 48000, 96000 })
+    {
+        const int frames = rate == 44100 ? 32 : rate == 48000 ? 64 : 257;
+        Samples audio (2, frames);
+        for (int shift : { -24, -12, -5, 0, 2, 7, 12, 24 })
+        {
+            // Zero tests the isolated octave, not a mix dominated by dry DI.
+            p->setValue (whammy, normalise (whammy, (float) shift));
+            p->setValue (thicken, shift == 0 ? 1.f : 0.f);
+            p->setValue (latency, shift == -12 || shift == 12 ? 1.f : 0.f);
+            p->prepareToPlay (rate, frames);
+            const int expected = shift > 0 ? 22 + roundToInt (.0035 * rate) : 11 + roundToInt (.001 * rate);
+            require (p->getLatencySamples() == expected, "Live pitch compensation");
+            const int rest = rate / 7 + 17;
+            const int length = rest + rate / 2;
+            Random random (6172);
+            std::vector<float> out;
+            for (int start = 0; start < length; start += frames)
+            {
+                audio.clear();
+                for (int i = 0; i < frames; ++i)
+                {
+                    const double t = (double) (start + i - rest) / rate;
+                    const auto x = t < 0 ? .0007 * (random.nextFloat() - .5f) : .15 * std::sin (tau * 220 * t);
+                    audio.setSample (0, i, (float) x);
+                }
+                checkAudio (*p, audio);
+                const float* samples = audio.getReadPointer (0);
+                out.insert (out.end(), samples, samples + frames);
+            }
+            auto begin = out.begin() + rest;
+            const auto onset = std::find_if (begin, out.end(), [] (float x) { return std::abs (x) > .003f; }) - begin;
+            require (onset > 0 && onset < expected + rate / 500, "Delayed live pick at " + String (shift));
+
+            // Measure the shifted tone itself after multiple ring wraps.
+            // Time between first and last rising zero crossings avoids
+            // rounding the result to an integer number of cycles.
+            int first = -1, last = 0, cycles = 0;
+            float step = 0;
+            for (int i = rest + rate / 10; i < length; ++i)
+            {
+                const float x = out[(size_t) i], prev = out[(size_t) i - 1];
+                step = std::max (step, std::abs (x - prev));
+                if (prev < 0 && x >= 0)
+                {
+                    if (first < 0) first = i;
+                    else ++cycles;
+                    last = i;
+                }
+            }
+            const double hz = 220 * std::exp2 ((shift == 0 ? -12 : shift) / 12.);
+            require (cycles > 10 && std::abs (cycles * (double) rate / (last - first) / hz - 1) < .003,
+                     "Pitch drift at " + String (shift) + " semitones, " + String (rate) + " Hz");
+            require (step < .04f, "Discontinuity in held pitch");
+        }
+    }
+
+    // Repeated damped notes, low pickup noise and irregular block phase.
+    // A shifter that free-runs through the gaps can miss the next pick.
+    p->setValue (latency, 0);
+    constexpr int spacing = 7543;
+    for (int shift : { -5, 7, 24 })
+    {
+        p->setValue (whammy, normalise (whammy, (float) shift));
+        p->prepareToPlay (48000, 64);
+        Random random (6172);
+        Samples block (2, 64);
+        int hits = 0;
+        bool found = false;
+        for (int start = 0; start < spacing * 9; start += 64)
+        {
+            block.clear();
+            for (int i = 0; i < 64; ++i)
+            {
+                const int sample = (start + i) % spacing;
+                const double t = sample / 48000.;
+                double x = (random.nextFloat() - .5) * .0007;
+                if (start + i >= spacing && sample < 4800)
+                    x += std::min (1., (4800 - sample) / 180.) * std::exp (-19 * t)
+                       * (.15 * std::sin (tau * 110 * t) + .062 * std::sin (tau * 330 * t)
+                          + .035 * std::sin (tau * 990 * t) + .04 * std::cos (tau * 2310 * t) * std::exp (-500 * t));
+                block.setSample (0, i, (float) x);
+            }
+            checkAudio (*p, block);
+            for (int i = 0; i < 64 && start + i < 9 * spacing; ++i)
+            {
+                const int sample = (start + i) % spacing;
+                if (sample == 0) found = false;
+                if (! found && std::abs (block.getSample (0, i)) > .01f)
+                {
+                    require (sample > 40 && sample < (shift == 7 ? 180 : 110), "Missed or smeared pick after rest");
+                    ++hits;
+                    found = true;
+                }
+            }
+        }
+        require (hits == 8, "Missing live pitch attack");
+    }
+    std::cout << "PASS Live pitch timing, tuning, sustained splices and damped picks with noise\n";
 }
 
 void checkGuitarInputs()
@@ -1313,14 +1425,16 @@ void checkHostedMonitoring()
         recalled->prepareToPlay (48000, 64);
         require (recalled->lowLatency() && recalled->getLatencySamples() == 59, "Monitoring state before prepare");
         p->params[whammy]->setValueNotifyingHost (normalise (whammy, -5.f));
-        verify (371);
+        verify (59);
+        p->params[whammy]->setValueNotifyingHost (normalise (whammy, 7.f));
+        verify (190);
         p->params[voiceMode]->setValueNotifyingHost (1);
         verify (59);
         p->params[voiceMode]->setValueNotifyingHost (0);
-        verify (371);
+        verify (190);
         p->params[pitchOn]->setValueNotifyingHost (0);
         verify (59);
-        require (listener.delays == std::vector<int> { 59, 371, 59, 371, 59 }, "Host latency notifications");
+        require (listener.delays == std::vector<int> { 59, 190, 59, 190, 59 }, "Host latency notifications");
         p->removeListener (&listener);
         auto old = ValueTree::readFromData (state.getData(), state.getSize());
         old.removeProperty ("lowLatency", nullptr);
@@ -1333,6 +1447,8 @@ void checkHostedMonitoring()
         verify (59);
         p->prepareToPlay (96000, 128);
         verify (107);
+        p->params[whammy]->setValueNotifyingHost (normalise (whammy, 12.f));
+        verify (358);
         p->setLowLatency (false);
         verify (731);
     }
@@ -2136,6 +2252,7 @@ int main (int argc, char** argv)
         checkDeviceMemory();
         checkGuitarInputs();
         checkMonitoring();
+        checkLivePitch();
         checkHostedMonitoring();
         checkDouble();
         checkSteps();

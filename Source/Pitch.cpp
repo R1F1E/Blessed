@@ -83,8 +83,9 @@ bool PitchTrigger::tick (float input, bool enabled)
     return hit;
 }
 
-void PitchShifter::prepare (double sampleRate, int lookaheadSamples)
+void PitchShifter::prepare (double sampleRate, int lookaheadSamples, int downDelaySamples)
 {
+    downDelay = downDelaySamples;
     rate = sampleRate;
     lookahead = lookaheadSamples;
     window = (int) (.003 * rate) + 1;
@@ -107,6 +108,9 @@ void PitchShifter::reset()
     std::fill (prefix.begin(), prefix.end(), 0.0);
     main = {};
     octave = {};
+    rising = risingOctave = {};
+    quiet = history;
+    quietReturn = true;
     cursor = 0;
     receivedAttack = false;
     sinceAttack = history;
@@ -261,7 +265,57 @@ std::pair<float, float> PitchShifter::tick (float input, float ratio, float octa
              render (octave, input, octaveRatio, preview, onset, fast) };
 }
 
-float PitchShifter::render (Head& head, float input, float ratio, bool preview, bool onset, bool fast)
+std::pair<float, float> PitchShifter::monitor (float input, float ratio, float octaveRatio,
+                                              float down, float up, bool onset, bool fast)
+{
+    store (input);
+    // A damped string often leaves pickup noise. After two quiet windows,
+    // move a trailing head into the gap before the next pick. This also
+    // keeps the tail of the previous note out of the following attack.
+    const int gap = 3 * window;
+    const bool quietInput = std::abs (input) < .001f;
+    const bool attack = ! quietInput && quiet >= gap;
+    quiet = quietInput ? std::min (quiet + 1, history) : 0;
+    // A lagging head can still carry an audible previous note. Use the
+    // normal splice in that case instead of truncating its waveform.
+    if (attack && quietReturn)
+    {
+        main = octave = rising = risingOctave = {};
+        sinceAttack = 0;
+    }
+    else if (sinceAttack < history) ++sinceAttack;
+    // Don't retrigger when the slower spectral detector reports the same pick.
+    onset = (attack && ! quietReturn) || (onset && sinceAttack > 4 * window);
+    if (onset) sinceAttack = 0;
+
+    std::pair<float, float> output {};
+    auto add = [&] (Head& upper, Head& lower, bool preview, float weight)
+    {
+        if (weight <= 0)
+        {
+            upper = lower = {};
+            return;
+        }
+        // Hold the outgoing interval during a direction change.
+        const bool outgoing = preview != (ratio > 1);
+        const float a = outgoing ? upper.previousRatio : ratio;
+        const float b = outgoing ? lower.previousRatio : octaveRatio;
+        if (quiet == 2 * window)
+        {
+            if (a < 1 && upper.remaining == 0) upper.crossfadeTo (1, window / 2);
+            if (b < 1 && lower.remaining == 0) lower.crossfadeTo (1, window / 2);
+        }
+        const float dry = ring[(size_t) ((cursor - downDelay) & mask)];
+        output.first += weight * render (upper, dry, a, preview, onset, fast, true);
+        output.second += weight * render (lower, dry, b, preview, onset, fast, true);
+    };
+    add (main, octave, false, down);
+    add (rising, risingOctave, true, up);
+    quietReturn = std::max (std::abs (output.first), std::abs (output.second)) < .002f;
+    return output;
+}
+
+float PitchShifter::render (Head& head, float input, float ratio, bool preview, bool onset, bool fast, bool live)
 {
     if (ratio == 1)
     {
@@ -274,11 +328,17 @@ float PitchShifter::render (Head& head, float input, float ratio, bool preview, 
 
     const bool up = ratio > 1;
     if (head.previousRatio == 1 || (head.previousRatio > 1) != up)
+    {
         head.startVoice (ratio, rate);
+        // The falling head travels at "ratio" input samples per output
+        // sample. Offset its starting position so the gate lead stays
+        // constant across intervals instead of stretching with the note.
+        if (live && ! preview) head.lag -= (1 - ratio) * downDelay;
+    }
     else if (fast && head.previousRatio != ratio)
         head.crossfadeTo (0, juce::roundToInt (rate * .0005));
     head.previousRatio = ratio;
-    const int base = preview ? lookahead : 0;
+    const int base = preview ? lookahead : downDelay;
     // Finish the current splice before anchoring the new pick attack. Cutting
     // across an active fade can both click and leave the read head out of phase.
     head.pendingAttack = head.pendingAttack || onset;
@@ -293,10 +353,16 @@ float PitchShifter::render (Head& head, float input, float ratio, bool preview, 
     // Bound how far a read head can drift into the past, even for a held
     // interval. Both search modes use the same host compensation.
     const int searchLimit = fast ? fastHistory : history;
-    if (head.cooldown == 0 && (up ? head.lag <= window - lookahead : head.lag >= searchLimit - lookahead))
+    // At high upward ratios an immediate overlap can fade out the first
+    // pick before either head reaches it. On a fresh live attack, reserve
+    // only the samples the head will actually consume during the overlap.
+    const bool firstRise = live && up && sinceAttack < window;
+    const int lead = firstRise ? std::min (window, 4 + (int) std::ceil ((ratio - 1) * window / ratio)) : window;
+    if (head.cooldown == 0 && (up ? head.lag <= lead - lookahead : head.lag >= searchLimit - lookahead))
     {
         const int length = juce::roundToInt ((float) window / ratio + .00001f);
-        const int hop = findSplice (head.lag, base, up, searchLimit);
+        const float reference = firstRise ? std::max (head.lag, (float) (window - 1 - base)) : head.lag;
+        const int hop = findSplice (reference, base, up, searchLimit);
         if (hop == 0)
             head.cooldown = length + 1;
         else

@@ -937,7 +937,7 @@ float CutFilter::tick (float x)
     return y;
 }
 
-int Engine::prepare (double sr, int channels, bool monitor, bool live)
+int Engine::prepare (double sr, int channels, bool monitor, Timing mode)
 {
     rate = sr > 0 ? sr : 48000;
     outputFeed.sampleRate.store (rate);
@@ -962,13 +962,19 @@ int Engine::prepare (double sr, int channels, bool monitor, bool live)
     monitoring = monitor;
     const int gateLead = std::max (12, juce::roundToInt (rate * .001));
     liveAdvance = std::max (0, latencySamples - ampLatency - gateLead);
-    liveBlend.reset (rate, .008);
-    publishLatency (live);
+    // A falling head reads progressively older samples. A rising head
+    // catches up with the writer and needs a 3 ms splice plus a margin.
+    upAdvance = std::max (0, lookahead - juce::roundToInt (rate * .0035));
+    transition.reset (rate, .008);
+    upperGain.reset (rate, .008);
+    octaveGain.reset (rate, .008);
+    publishLatency (mode);
     for (auto& v : voices)
     {
-        // A DAW can enable monitoring after prepareToPlay. Reserve both
+        // A DAW can enable monitoring after prepareToPlay. Reserve all
         // pitch histories here so switching never allocates in render().
         v.upward.prepare (rate, latencySamples - ampLatency);
+        v.livePitch.prepare (rate, lookahead - upAdvance, lookahead - liveAdvance);
         v.shape.prepare (rate);
         v.lookAhead.resize ((size_t) lookahead);
         v.noiseGate.prepare (rate);
@@ -1010,7 +1016,11 @@ void Engine::resetWorm()
         v.noiseGate.reset();
         v.trigger.reset();
         v.pitch.reset();
-        if (monitoring) v.upward.reset();
+        if (monitoring)
+        {
+            v.upward.reset();
+            v.livePitch.reset();
+        }
         v.thickenLP.reset();
         for (auto& stage : v.cuts) stage.reset();
         std::fill (v.ampDelay.begin(), v.ampDelay.end(), 0.f);
@@ -1120,15 +1130,16 @@ void Engine::setFilters (const Settings& v, bool first)
 }
 
 // The display must also follow state changes while the transport is stopped.
-int Engine::publishLatency (bool live)
+int Engine::publishLatency (Timing mode)
 {
-    const int delay = live ? latencySamples - liveAdvance : latencySamples;
+    const int advance = mode == Timing::standard ? 0 : mode == Timing::up ? upAdvance : liveAdvance;
+    const int delay = latencySamples - advance;
     if (monitoringLatency() != delay)
         monitorSamples.store (delay, std::memory_order_relaxed);
     return delay;
 }
 
-void Engine::render (Samples& io, const Settings& v, bool hostBypass, bool singleDI, bool live)
+void Engine::render (Samples& io, const Settings& v, bool hostBypass, bool singleDI, Timing mode)
 {
     if (latencySamples == 0 || io.getNumChannels() < channelCount) return;
     // Only a physical single input has a guaranteed identical L/R history.
@@ -1139,11 +1150,11 @@ void Engine::render (Samples& io, const Settings& v, bool hostBypass, bool singl
     if (inputAdjustment.state.load() != InputAdjustment::idle)
         inputAdjustment.measure (io, rate, channelCount == 2 && v[stereo] < .5f);
     const bool wantSheep = v[voiceMode] >= .5f;
-    setBlend (liveBlend, live ? 1.f : 0.f, fresh);
+    selectTiming (mode);
     // Leave the original signal path intact until this insert opts in.
     // Keep the shared history warm across fallback and the return fade.
-    monitoring = monitoring || live;
-    const int targetDelay = publishLatency (live);
+    monitoring = monitoring || mode != Timing::standard;
+    const int targetDelay = publishLatency (mode);
     if (wantSheep)
     {
         capture.tryCancel();
@@ -1181,7 +1192,7 @@ void Engine::render (Samples& io, const Settings& v, bool hostBypass, bool singl
     if (startWorm && ! fresh)
     {
         resetWorm();
-        warmup = liveBlend.isSmoothing() ? latencySamples : targetDelay;
+        warmup = transition.isSmoothing() ? latencySamples : targetDelay;
     }
     if (wantSheep) warmup = 0;
     if (warmup == 0) sheepMix.setTargetValue (wantSheep ? 1.f : 0.f);
@@ -1227,12 +1238,35 @@ void Engine::processCabinetStage (Convolver& effect, Blend& blend, int count)
     if (! running (blend)) effect.reset();
 }
 
-float Engine::Voice::delayInput (float x, int advance, float live)
+void Engine::selectTiming (Timing mode)
 {
-    const float earlier = live > 0 ? readEarlier (directDelay, directCursor, advance) : 0.f;
-    const float full = delaySample (x, directDelay, directCursor);
-    if (live == 0) return full;
-    return live >= 1.f ? earlier : mix (full, earlier, live);
+    if (! fresh && mode == timing) return;
+    timing = mode;
+    // Interpolate from the actual mix, including a partially completed fade.
+    // The four weights sum to unity even under rapid parameter changes.
+    from = current;
+    target = { float (mode == Timing::direct), float (mode == Timing::down), float (mode == Timing::up) };
+    transition.setCurrentAndTargetValue (fresh ? 1.f : 0.f);
+    transition.setTargetValue (1.f);
+}
+
+Engine::Mix Engine::nextMix()
+{
+    const float w = transition.getNextValue();
+    if (w >= 1.f) return current = target;
+    return current = { mix (from.direct, target.direct, w), mix (from.down, target.down, w),
+                       mix (from.up, target.up, w) };
+}
+
+float Engine::delayInput (Voice& voice, float x, Mix weightsNow)
+{
+    auto& data = voice.directDelay;
+    auto& cursor = voice.directCursor;
+    const float shortWeight = weightsNow.direct + weightsNow.down;
+    const float early = shortWeight > 0 ? readEarlier (data, cursor, liveAdvance) : 0.f;
+    const float higher = weightsNow.up > 0 ? readEarlier (data, cursor, upAdvance) : 0.f;
+    const float full = delaySample (x, data, cursor);
+    return weightsNow.standard() * full + shortWeight * early + weightsNow.up * higher;
 }
 
 void Engine::processChunk (Samples& io, int offset, int count, const Settings& v)
@@ -1259,14 +1293,14 @@ void Engine::processChunk (Samples& io, int offset, int count, const Settings& v
         if (analyseInput) analyse ((left + right) * .5f * inGain);
 
         // The dry bypass, SHEEP and both WORM channels follow the same ramp.
-        const float w = liveRamp[(size_t) i] = liveBlend.getNextValue();
-        const float l = voices[0].delayInput (left, liveAdvance, w);
+        const auto w = weights[(size_t) i] = nextMix();
+        const float l = delayInput (voices[0], left, w);
         dryL[i] = l;
         cleanL[i] = (mono ? left + right : left) * inGain;
         float r = l;
         if (inputVoices == 2)
         {
-            r = voices[1].delayInput (right, liveAdvance, w);
+            r = delayInput (voices[1], right, w);
             dryR[i] = r;
             cleanR[i] = mono ? cleanL[i] : right * inGain;
         }
@@ -1365,7 +1399,7 @@ void Engine::processWorm (int count, const Settings& v)
     const bool matching = running (diMix);
     const bool amplify = running (ampMix);
     // Keep the outgoing pitch heads running until the short tap fades in.
-    if (! monitoring || liveBlend.getTargetValue() == 0 || liveRamp[0] >= 1.f)
+    if (timing != Timing::direct || weights[0].direct >= 1.f)
     {
         const bool shift = v[pitchOn] >= .5f;
         activePitch.ratio = shift ? std::exp2 (physical (whammy, v[whammy]) / 12) : 1;
@@ -1377,19 +1411,26 @@ void Engine::processWorm (int count, const Settings& v)
     const float octaveAmount = activePitch.lower;
     const bool preview = pitchRatio > 1;
     const bool fast = v[latency] >= .5f;
-    const float direct = std::sqrt (1 - octaveAmount);
-    const float extra = std::sqrt (octaveAmount);
-    const float octaveRatio = extra > 0 ? .5f * pitchRatio : 1.f;
+    // THICKEN or CLEANSE may change at the same instant as the
+    // direction. Fade the voice levels as well as the read positions.
+    const bool immediate = ! activePitch.started || timing == Timing::standard;
+    setBlend (upperGain, std::sqrt (1 - octaveAmount), immediate);
+    setBlend (octaveGain, std::sqrt (octaveAmount), immediate);
+    activePitch.started = true;
+    const bool useOctave = running (octaveGain);
+    const float octaveRatio = useOctave ? .5f * pitchRatio : 1.f;
     const bool dirty = running (dirtMix);
-    const bool parallelVoice = amplify && activePitch.parallel && extra > 0;
-    const auto combine = [direct, extra] (float upper, float lower, float live)
+    const bool parallelVoice = amplify && activePitch.parallel && useOctave;
+    const auto combine = [this] (float upper, float lower, size_t i)
     {
-        if (live == 0) return direct * upper + extra * lower;
-        if (live == 1) return upper;
-        return mix (direct, 1.f, live) * upper + extra * (1.f - live) * lower;
+        return upperRamp[i] * upper + octaveRamp[i] * lower;
     };
     for (int i = 0; i < count; ++i)
     {
+        const auto index = (size_t) i;
+        const auto live = weights[index].direct;
+        upperRamp[index] = mix (upperGain.getNextValue(), 1.f, live);
+        octaveRamp[index] = octaveGain.getNextValue() * (1.f - live);
         const float diDepth = matching ? diMix.getNextValue() : 0.f;
         for (int ch = 0; ch < inputVoices; ++ch)
         {
@@ -1436,8 +1477,9 @@ void Engine::processWorm (int count, const Settings& v)
                 if (! dirty) return sample;
                 return mix (sample, std::clamp (bass.getSample (ch, i), -1.f, 1.f), dirtRamp[(size_t) i]);
             };
-            const bool onset = voice.trigger.tick (octave[i], pitchRatio != 1 || extra > 0);
-            float shaped = withDirt (x[i]), early = 0;
+            const bool onset = voice.trigger.tick (octave[i], pitchRatio != 1 || useOctave);
+            const float alignedInput = withDirt (x[i]);
+            float shaped = alignedInput, early = 0;
             auto* shifter = &voice.pitch;
             if (monitoring)
             {
@@ -1454,9 +1496,22 @@ void Engine::processWorm (int count, const Settings& v)
                 }
                 else voice.upward.prime (ahead);
             }
-            auto [pitched, thick] = shifter->tick (shaped, pitchRatio, octaveRatio, preview, onset, fast);
-            const float live = liveRamp[(size_t) i];
-            if (live > 0) pitched = live >= 1.f ? early : mix (pitched, early, live);
+            const auto w = weights[(size_t) i];
+            const float live = w.direct;
+            float pitched = early * live, thick = 0;
+            if (const float full = w.standard(); full > 0)
+            {
+                const auto pair = shifter->tick (shaped, pitchRatio, octaveRatio, preview, onset, fast);
+                pitched += full * pair.first;
+                thick = full * pair.second;
+            }
+            else shifter->prime (shaped);
+            if (monitoring)
+            {
+                const auto pair = voice.livePitch.monitor (alignedInput, pitchRatio, octaveRatio, w.down, w.up, onset, fast);
+                pitched += pair.first;
+                thick += pair.second;
+            }
             // Key the two returns from the DI. The octave closes faster so a
             // delay-line splice cannot smear the space between palm mutes.
             voice.noiseGate.process (octave[i], pitched, thick);
@@ -1467,7 +1522,7 @@ void Engine::processWorm (int count, const Settings& v)
             if (++voice.octaveCursor == (int) voice.octaveDelay.size()) voice.octaveCursor = 0;
             // The unison return at +12 already has the full dry-path delay.
             const float serialOctave = pitchRatio == 2.f ? thick : aligned;
-            const float sum = combine (pitched, serialOctave, live);
+            const float sum = combine (pitched, serialOctave, (size_t) i);
             octave[i] = thick;
             ampDry.setSample (ch, i, delaySample (sum, voice.ampDelay, voice.ampCursor));
             x[i] = parallelVoice ? pitched : sum;
@@ -1488,7 +1543,7 @@ void Engine::processWorm (int count, const Settings& v)
             {
                 auto* x = main.getWritePointer (ch);
                 for (int i = 0; i < count; ++i)
-                    x[i] = combine (x[i], clean.getSample (ch, i), liveRamp[(size_t) i]);
+                    x[i] = combine (x[i], clean.getSample (ch, i), (size_t) i);
             }
         }
         if (ampMix.isSmoothing()) blendBlock (main, ampDry, ampMix, count, inputVoices);
