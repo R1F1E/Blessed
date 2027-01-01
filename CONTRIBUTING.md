@@ -56,10 +56,10 @@ cmake --build build-ci --parallel 3
 ctest --test-dir build-ci --no-tests=error --output-on-failure
 ```
 
-[自动检查](https://github.com/R1F1E/Blessed/actions)会验证工作流、Markdown 本地文件链接、Python 语法和校准数据。改动源码、测试、预设、打包或构建配置时会额外编译两平台并运行 Processor。Windows CI 不含 ASIO SDK。需要重跑完整构建时，在 **Actions → Build and test → Run workflow** 选择分支。未测平台或设备请在 PR 里写明。
+[自动检查](https://github.com/R1F1E/Blessed/actions)会验证工作流、Markdown 本地文件链接、Python 语法和校准数据。只有改动全部位于 `docs/` 或根目录 Markdown 文件时，PR 才能跳过双平台构建。其他改动需要 Windows、macOS 编译并运行 Processor。**CI Summary** 检查两个平台的结果。标题和仓库检查单独执行。Windows CI 不含 ASIO SDK。需要重跑完整构建时，在 **Actions → Build and test → Run workflow** 选择分支。未测平台或设备请在 PR 里写明。
 
 ## English
 
 Start a focused branch from current `main`. Use a PR title such as `fix(worm): Smooth cabinet changes` or `docs: Explain mono input routing`. Scope is optional. Add `!` before the colon for a breaking change and describe migration. Use `feat`, `fix`, `perf`, `docs`, `test`, `build`, `ci`, `refactor`, `style`, `chore` or `revert`. The title becomes the squash commit subject.
 
-Include reproduction steps, results and untested cases. Run `.\build.ps1 -AmpOnly -Test` on Windows or the CMake commands above on macOS. For audio changes, report host, preset, rate, buffer and latency. Check automation, A/B and old sessions after state changes. Keep private recordings, credentials and third-party SDKs out of Git. Wait for applicable checks before merging.
+Include reproduction steps, results and untested cases. Run `.\build.ps1 -AmpOnly -Test` on Windows or the CMake commands above on macOS. For audio changes, report host, preset, rate, buffer and latency. Check automation, A/B and old sessions after state changes. Keep private recordings, credentials and third-party SDKs out of Git. Wait for the title, repository checks and **CI Summary**. Only PRs limited to `docs/` or top-level Markdown files can skip the Windows and macOS builds. Merged branches in this repository are deleted automatically.

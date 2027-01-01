@@ -29,9 +29,9 @@
       <use xlink:href="#word" x="-3" clip-path="url(#bottom)"/>
     </g>
     <g font-family="Consolas, 'Courier New', monospace" font-size="22" letter-spacing="1.5" font-weight="bold">
-      <text x="56" y="265">WINDOWS x64</text>
-      <path d="M232 258H457" stroke="#555a65" stroke-width="2"/>
-      <text x="752" y="265" text-anchor="end">VST3 / STANDALONE</text>
+      <text x="56" y="265">WINDOWS + macOS</text>
+      <path d="M292 258H397" stroke="#555a65" stroke-width="2"/>
+      <text x="752" y="265" text-anchor="end">VST3 / AU / STANDALONE</text>
     </g>
   </g>
 

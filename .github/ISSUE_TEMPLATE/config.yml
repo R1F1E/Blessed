@@ -1,5 +1,11 @@
 blank_issues_enabled: false
 contact_links:
+  - name: 音色与预设 / Share your tone
+    url: https://github.com/R1F1E/Blessed/discussions/categories/show-and-tell
+    about: 交流自己的音色设置和预设。Share your own presets and explain your signal chain.
+  - name: 社区问答 / Community Q&A
+    url: https://github.com/R1F1E/Blessed/discussions/categories/q-a
+    about: 询问安装、演奏和调音技巧。Ask about setup, playing and tone.
   - name: 使用手册 / Player guide
     url: https://github.com/R1F1E/Blessed/blob/main/docs/guide.md
     about: 安装、输入路由、WORM 与 SHEEP、预设和音色匹配

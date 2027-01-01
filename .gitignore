@@ -23,6 +23,9 @@ CMakeFiles/
 /试听/
 /Fjord Amp *.pdf
 *.wav
+!/docs/media/dry.wav
+!/docs/media/worm.wav
+!/docs/media/sheep.wav
 *.flac
 *.mp3
 *.aif

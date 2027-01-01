@@ -1,7 +1,13 @@
-![Blessed — WORM high-gain amp and SHEEP nylon-string model for Windows x64, VST3 and standalone](docs/blessed.svg)
+![Blessed — WORM high-gain amp and SHEEP nylon-string model for Windows and macOS, VST3, AU and standalone](docs/blessed.svg)
+
+[![Build and test](https://github.com/R1F1E/Blessed/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/R1F1E/Blessed/actions/workflows/build.yml)
+[![Repository checks](https://github.com/R1F1E/Blessed/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/R1F1E/Blessed/actions/workflows/checks.yml)
+[![License](https://img.shields.io/badge/license-AGPL--3.0--only-254bfa)](LICENSE)
+[![JUCE 8.0.8 and C++17](https://img.shields.io/badge/JUCE_8.0.8-C%2B%2B17-16181d)](CMakeLists.txt)
+[![Stars](https://img.shields.io/github/stars/R1F1E/Blessed)](https://github.com/R1F1E/Blessed/stargazers)
 
 <p align="center">
-  <a href="LICENSE">AGPL-3.0-only</a> &nbsp;·&nbsp;
+  <a href="CHANGELOG.md">Changelog</a> &nbsp;·&nbsp;
   <a href="Presets/">Presets</a> &nbsp;·&nbsp;
   <a href="#build-and-test">Build and test</a> &nbsp;·&nbsp;
   <a href="README.md">简体中文</a>
@@ -23,6 +29,19 @@
     <td valign="top"><strong>NYLON</strong> blends your pickup with the string model. BODY shapes the resonance, SOFTEN rounds off the attack and BLEND adds the bridge signal. Finish with compression, chorus and reverb.</td>
   </tr>
 </table>
+
+## Hear the same input through both modes
+
+[Dry](docs/media/dry.wav) · [WORM · SPLIT - Rhythm](docs/media/worm.wav) · [SHEEP · Sheep - Bare](docs/media/sheep.wav)
+
+Each four-second WAV uses the same three synthetic plucks. Listen for the attack of the first two and the decay of the third. The processed clips use the Blessed 1.5.6 development build at 48 kHz and 64 frames. All three match in RMS level. Start at low volume.
+
+<details>
+<summary>Watch DRIVE and NYLON move from 20% to 92%</summary>
+
+![Parameter sweep in the WORM and SHEEP editors](docs/media/controls.gif)
+
+</details>
 
 ## Quick start
 
@@ -76,6 +95,8 @@ Version 1.5.4 passed **pluginval at strictness level 10**. All 926 VST3 comparis
 [Report a bug, suggest a feature or ask for help](https://github.com/R1F1E/Blessed/issues/new/choose) · [Open a PR](CONTRIBUTING.md#english) · [Build status](https://github.com/R1F1E/Blessed/actions/workflows/build.yml) · [Security](SECURITY.md#english)
 
 For audio glitches, latency or recall issues, include the version, host or standalone app, sample rate, buffer size and shortest steps to reproduce. A factory preset name helps us try the same sound.
+
+[Ask a question](https://github.com/R1F1E/Blessed/discussions/categories/q-a) · [Share presets](https://github.com/R1F1E/Blessed/discussions/categories/show-and-tell) · [Roadmap](ROADMAP.md) · [Code of conduct](CODE_OF_CONDUCT.md#english) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
 ## License
 
