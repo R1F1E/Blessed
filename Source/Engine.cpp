@@ -465,7 +465,7 @@ void Engine::analyse (float x)
             analyser.performFrequencyOnlyForwardTransform (spectrum.data(), true);
             for (size_t k = 0; k < energies.size(); ++k)
             {
-                auto centre = bandHz[k] * fftIndex / rate;
+                const auto centre = static_cast<double> (bandHz[k]) * captureSize / rate;
                 int left = std::clamp ((int) (centre * .77), 1, captureSize / 2 - 1);
                 int end = std::clamp ((int) (centre * 1.30), left + 1, captureSize / 2);
                 float sum = 0;
