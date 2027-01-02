@@ -6,8 +6,11 @@
 ## 开工与换机
 
 先用 `git status --branch -uall` 检查本地改动、当前分支和正在进行的 Git 操作，确认
-`origin` 指向 `R1F1E/Blessed`，再执行 `git fetch --prune origin`。同步失败时保留现场，
-说明哪些状态无法确认。切换分支用 `git switch`，更新只做快进，两者均须加
+`origin` 指向 `R1F1E/Blessed`，再执行 `git fetch --prune origin`。若克隆只跟踪部分分支，每次
+都用 `git ls-remote --heads origin` 核对分支名和提交号，按需用
+`git fetch origin refs/heads/<分支>:refs/remotes/origin/<分支>` 补取或刷新主线和候选任务引用。
+排除远端已删除的引用。同步失败时保留现场，说明哪些状态无法确认。
+切换分支用 `git switch`，更新只做快进，两者均须加
 `--no-overwrite-ignore`。若有同名本地文件阻挡，保留原件并说明冲突路径。
 工作区有改动时可在原分支继续同一任务，切换或更新前先保护现场，可另开 worktree。
 禁止自动丢弃、藏起或覆盖本地工作，禁止强推。分支分叉时列出双方独有提交再决定如何整合。
@@ -17,7 +20,6 @@
   `main` 有额外提交，保留它们，从 `origin/main` 另开任务分支。没有具体任务时停在同步后的主线。
 - **继续开发 / 换电脑了**　优先匹配用户指定的任务、分支或 PR。未指定时，用
   `git for-each-ref --format='%(refname)' refs/remotes/origin/` 枚举远端引用。
-  若克隆只跟踪部分分支，先用 `git ls-remote --heads origin` 核对并补取缺失的任务分支。
   用 `git show <引用>:HANDOFF.md` 查找标为「待接力」且分支名匹配的记录。
   核对当前本地进度与 GitHub PR 状态，排除主线、别名和已合并任务（含 squash）。
   若没有交接记录，结合当前开发分支和开放 PR 定位。多个任务都可能时列出候选让用户选择，
