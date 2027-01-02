@@ -26,7 +26,7 @@
     <td><a href="docs/SHEEP.png"><img src="docs/SHEEP.png" alt="SHEEP 面板，NYLON 设为 80%，右侧显示 EQ 响应"></a></td>
   </tr>
   <tr>
-    <td valign="top"><strong>DRIVE</strong> 控制前级饱和度。LOW、MID、HIGH 互相作用，PRESENCE 随拨弦力度改变高频反馈。加载自己的箱体 IR，或用 MATCH 对照一段吉他湿声。</td>
+    <td valign="top"><strong>DRIVE</strong> 控制前级饱和度。LOW、MID、HIGH 互相作用，PRESENCE 随拨弦力度改变高频反馈。用 WARM 选取一个频段，推高 DEPTH 增加暖饱和。</td>
     <td valign="top"><strong>NYLON</strong> 在拾音器原声和尼龙弦模拟之间连续混合。BODY 调节琴体共鸣，SOFTEN 柔化起音，BLEND 加入琴桥声。后级配有压缩、合唱和混响。</td>
   </tr>
 </table>
@@ -67,13 +67,13 @@
 | 合唱带来的宽度与长混响的尾音 | Sheep - Bloom | Sheep - Halo |
 | 同一组和弦从高增益切到尼龙弦 | Dark Match | Sheep - Bare |
 
-**SPECTRUM** 显示实际输出的频谱。停下演奏，切到 **EQ** 也能看到音调推子的响应。WORM 的 **MATCH EQ** 可以单独查看参考音色或输入干声的校正曲线。
+**SPECTRUM** 显示实际输出的频谱。停下演奏，切到 **EQ** 也能看到音调推子的响应。WORM 的 **PROFILES** 可以单独查看参考音色或输入干声的校正曲线。
 
-[六个预设](Presets/) · [箱头与箱体](docs/guide.md#worm) · [尼龙弦混合](docs/guide.md#sheep) · [匹配参考吉他](docs/guide.md#match) · [保存 A/B 音色](docs/guide.md#预设与对比)
+[六个预设](Presets/) · [箱头与箱体](docs/guide.md#worm) · [尼龙弦混合](docs/guide.md#sheep) · [频段饱和](docs/guide.md#warm) · [匹配参考吉他](docs/guide.md#profiles) · [保存 A/B 音色](docs/guide.md#预设与对比)
 
 ## 开发与验证
 
-Blessed 采用 **C++17** 和 **JUCE 8.0.8**，向宿主公开 65 个参数。开发版的 **Low Latency** 在独立版默认开启，在 AU 和 VST3 中可按实例开启。48 kHz 下，普通演奏、降调和单独使用 THICKEN 的基础延迟为 **59 点（1.23 ms）**，升调为 **190 点（3.96 ms）**。关闭低延迟可固定为 **371 点（7.73 ms）**。移调起音随音程和输入变化，实际监听还需计入声卡、驱动和宿主。
+Blessed 采用 **C++17** 和 **JUCE 8.0.8**，向宿主公开 69 个参数。开发版的 **Low Latency** 在独立版默认开启，在 AU 和 VST3 中可按实例开启。48 kHz 下，普通演奏、降调和单独使用 THICKEN 的基础延迟为 **59 点（1.23 ms）**，升调为 **190 点（3.96 ms）**。关闭低延迟可固定为 **371 点（7.73 ms）**。移调起音随音程和输入变化，实际监听还需计入声卡、驱动和宿主。
 
 v1.5.4 通过了 **pluginval 严格度 10** 验证。与 v1.5.3 的 926 组 VST3 对照测试覆盖 7 种采样率，输出逐采样一致。
 

@@ -92,7 +92,7 @@ WORM 在 Shape 和 Low Dirt 对齐之后记录移调历史。降调的读取位�
 
 ### 1.5.6 插件监听
 
-AU、VST3 与独立版共用低延迟处理。插件只在工程根节点保存 `lowLatency`，未保存该字段时按关闭处理。预设和 A/B 不保存监听设置，宿主参数仍为 65 个。插件初始化时预分配移调历史。
+AU、VST3 与独立版共用低延迟处理。插件只在工程根节点保存 `lowLatency`，未保存该字段时按关闭处理。预设和 A/B 不保存监听设置，监听开关不占用宿主参数。插件初始化时预分配移调历史。
 
 标准模式下持续写入低延迟输入历史，首次开启时若正在升调，则把仍在发声的标准读头与预分配的升调读头交换，使原有声音完成淡出。开启监听时即使同时改变音程，标准读头也按原音程淡出，低延迟读头按新音程淡入。跨方向切换时，+12 半音的串联低八度对齐也随读头一起淡化。
 
@@ -166,7 +166,7 @@ AU、VST3 与独立版共用低延迟处理。插件只在工程根节点保存 
 
 独立版或插件窗口隐藏、最小化时，界面计时器降到 5 Hz，暂停显示用 FFT 和音频传送。macOS 也检查窗口是否完全被遮挡。恢复时按当前图表决定是否重新接收音频。自动增益与导入任务仍能更新。
 
-频谱分析在界面线程执行。低音使用约 200 ms 的分析窗口，频率分辨率约 5 Hz，240–480 Hz 之间平滑过渡到 4096 点实时分析。历史曲线只绘制可见部分，并按窗口缩放比例缓存。切换到 EQ、MATCH EQ 或关闭面板后，音频线程停止向频谱传递样本。
+频谱分析在界面线程执行。低音使用约 200 ms 的分析窗口，频率分辨率约 5 Hz，240–480 Hz 之间平滑过渡到 4096 点实时分析。历史曲线只绘制可见部分，并按窗口缩放比例缓存。切换到 EQ、PROFILES 或关闭面板后，音频线程停止向频谱传递样本。
 
 <details>
 <summary>早期版本的性能改动</summary>
@@ -187,14 +187,16 @@ AU、VST3 与独立版共用低延迟处理。插件只在工程根节点保存 
 
 从 [Engine::processChunk](../Source/Engine.cpp) 追踪音频流。两条路径共用输入增益、输出增益、旁通和电平计。
 
-- **WORM**　DI PROFILE → SHAPE → PITCH → AMP → CAB IR → LO-FI → DOUBLE → LO CUT / HI CUT → REFERENCE
+- **WORM**　DI PROFILE → SHAPE → PITCH → AMP → CAB IR → LO-FI → DOUBLE → WARM → LO CUT / HI CUT → REFERENCE
 - **SHEEP**　拾音器与尼龙弦混合 → TONE → COMP → DOUBLE → CHORUS → REVERB
+
+[WARM](../Source/WarmBand.h) 在箱体与 DOUBLE 之后选出一个频段，采用 4 倍过采样软削波，估计并扣除与该频段原声相关的分量，只把去直流后的残差混回。主路保持原时间对齐。原 65 个参数的顺序和 ID 不变，末尾追加 `warm_on`、`warm_a`、`warm_b` 和 `warm_depth`。用 `build-mac/FjordTests --warm-benchmark` 对比单输入、64 帧下默认状态与开启 WARM 的回调耗时。
 
 WORM 在主路切频之后、参考校正之前测量湿声。再次采集时，上一条校正曲线不会参与新的频带比较。
 
 | 职责 | 实现 |
 | :--- | :--- |
-| 参数与状态 | [Controls.h](../Source/Controls.h) 定义 65 个参数、单位、范围与默认值。[Amp.cpp](../Source/Amp.cpp) 负责参数同步、预设、用户 IR、A/B 和工程恢复。 |
+| 参数与状态 | [Controls.h](../Source/Controls.h) 定义 69 个参数、单位、范围与默认值。[Amp.cpp](../Source/Amp.cpp) 负责参数同步、预设、用户 IR、A/B 和工程恢复。 |
 | WORM 箱头 | [Engine.cpp](../Source/Engine.cpp) 中的 `Amplifier::process` 处理输入软削波、前级滤波、四倍过采样与三段动态。[AmpTone.cpp](../Source/AmpTone.cpp) 实现三电容音调网络、前级负载和后级高频反馈。 |
 | 卷积与移调 | [AmpConvolution.cpp](../Source/AmpConvolution.cpp) 处理箱头和 LOW DIRT 的固定脉冲响应。[Pitch.cpp](../Source/Pitch.cpp) 处理移调、低八度和波形拼接。起音检测、连续变调和部分极端设置仍有偏差。 |
 | SHEEP 与共享效果 | [Sheep.cpp](../Source/Sheep.cpp) 实现尼龙弦模拟、压缩、合唱和混响。[Doubler.cpp](../Source/Doubler.cpp) 实现起音检测与双延时扩宽。[Filters.h](../Source/Filters.h) 提供共享滤波器。 |

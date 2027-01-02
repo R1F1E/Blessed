@@ -6,6 +6,7 @@
 #include "AmpTone.h"
 #include "AmpConvolution.h"
 #include "Doubler.h"
+#include "WarmBand.h"
 #include <juce_dsp/juce_dsp.h>
 #include <atomic>
 #include <memory>
@@ -294,6 +295,7 @@ private:
     AmpTone toneStack;
     std::array<AmpTone::Frame, chunkSize> toneFrames;
     Doubler doubler;
+    WarmBand warm;
     Sheep sheep;
     Convolver cabinet, radio;
     AmpConvolution lowDirt;

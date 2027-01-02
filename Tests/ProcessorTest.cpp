@@ -390,12 +390,122 @@ void writeImpulse (const File& file, bool stereoIR = false)
     require (file.replaceWithData (stream.getData(), stream.getDataSize()), "WAV write failed");
 }
 
+void checkWarmBand()
+{
+    auto plugin = std::make_unique<AmpProcessor>();
+    auto& p = *plugin;
+    for (int id : { shapeOn, pitchOn, ampOn, cabOn }) p.setValue (id, 0);
+    p.setValue (warmA, normalise (warmA, 400));
+    p.setValue (warmB, normalise (warmB, 1600));
+    for (int sr : { 44100, 48000, 96000 })
+    {
+        p.prepareToPlay (sr, 64);
+        const int delay = p.getLatencySamples();
+        auto render = [&] (int hz, float d, bool enabled)
+        {
+            p.setValue (warmOn, enabled ? 1.f : 0.f);
+            p.setValue (warmDepth, d);
+            p.reset();
+            Samples audio (2, sr / 2);
+            audio.clear();
+            for (int i = 0; i < audio.getNumSamples(); ++i)
+                audio.setSample (0, i, .18f * (float) std::sin (MathConstants<double>::twoPi * hz * i / sr));
+            checkAudio (p, audio);
+            require (audio.getMagnitude (1, 0, audio.getNumSamples()) == 0, "WARM leaked into right channel");
+            require (p.getLatencySamples() == delay, "WARM changed latency");
+            return audio;
+        };
+        auto compare = [&] (int hz, float d)
+        {
+            auto dry = render (hz, d, false), wet = render (hz, d, true);
+            const int n = sr / 4;
+            const float level = dry.getRMSLevel (0, n, n);
+            require (level > .01f, "Missing WARM test tone");
+            const float gain = Decibels::gainToDecibels (wet.getRMSLevel (0, n, n) / level);
+            wet.addFrom (0, 0, dry, 0, 0, 2 * n, -1);
+            const float residual = wet.getRMSLevel (0, n, n) / level;
+            if (d == 0) require (wet.getMagnitude (0, 2 * n) == 0, "Zero depth coloured WORM");
+            if (hz == 800 && d == 1)
+                std::cout << "WARM " << sr << " Hz level delta " << gain << " dB, residual " << residual << '\n';
+            require (std::abs (gain) < 1.f, "WARM uncompensated level");
+            return residual;
+        };
+        compare (800, 0);
+        const auto mild = compare (800, .4f), hot = compare (800, 1);
+        require (mild > .005f && hot > 2 * mild, "WARM depth did not increase colour");
+        require (compare (40, 1) < hot * .05f && compare (12000, 1) < hot * .05f, "WARM out-of-band distortion");
+        auto tone = render (800, 1, true);
+        for (int h : { 2, 3 })
+        {
+            double x = 0, y = 0;
+            for (int i = sr / 4; i < sr / 2; ++i)
+            {
+                const double phase = MathConstants<double>::twoPi * h * 800 * i / sr;
+                x += tone.getSample (0, i) * std::cos (phase);
+                y += tone.getSample (0, i) * std::sin (phase);
+            }
+            require (std::hypot (x, y) * 8 / sr > .001, "WARM harmonic missing");
+        }
+    }
+    // Change both edges during a sustained signal. Include reversed and
+    // coincident endpoints, odd block sizes, bypass and a mono output.
+    auto layout = p.getBusesLayout();
+    layout.getChannelSet (true, 0) = layout.getChannelSet (false, 0) = AudioChannelSet::mono();
+    require (p.setBusesLayout (layout), "WARM mono layout");
+    p.prepareToPlay (48000, 63);
+    Samples block (1, 63);
+    float previousSample = 0;
+    for (int b = 0; b < 420; ++b)
+    {
+        if (b % 33 == 0)
+        {
+            p.setValue (warmA, (b / 33) % 2 ? .95f : .02f);
+            p.setValue (warmB, (b / 33) % 3 ? .02f : .95f);
+        }
+        p.setValue (warmOn, b % 85 < 60 ? 1.f : 0.f);
+        for (int i = 0; i < 63; ++i)
+            block.setSample (0, i, .15f * (float) std::sin ((b * 63 + i) * .07));
+        checkAudio (p, block);
+        for (int i = 0; i < 63; ++i)
+        {
+            const auto x = block.getSample (0, i);
+            require (std::abs (x) < .6f && std::abs (x - previousSample) < .12f, "WARM automation spike");
+            previousSample = x;
+        }
+    }
+    p.setValue (warmOn, 1);
+    p.setValue (voiceMode, 1);
+    p.restoreDefaults();
+    require (p.params[warmOn]->getValue() == 1, "SHEEP reset touched WARM");
+    auto sheep = [&] (float enabled)
+    {
+        p.setValue (warmOn, enabled);
+        p.reset();
+        Samples signal (1, 4096);
+        for (int i = 0; i < 4096; ++i) signal.setSample (0, i, .1f * (float) std::sin (i * .09));
+        checkAudio (p, signal);
+        return signal;
+    };
+    const auto plain = sheep (0);
+    auto coloured = sheep (1);
+    coloured.addFrom (0, 0, plain, 0, 0, 4096, -1);
+    require (coloured.getMagnitude (0, 4096) == 0, "WARM changed SHEEP");
+    p.setValue (voiceMode, 0);
+    p.restoreDefaults();
+    require (p.params[warmOn]->getValue() == 0, "WORM reset left WARM enabled");
+    std::cout << "PASS WARM band isolation, harmonics, depth, level, delay and independent resets\n";
+}
+
 void checkState (AmpProcessor& plugin)
 {
     TemporaryFile cabFile (".wav"), presetFile (".fjord");
     writeImpulse (cabFile.getFile());
     require (plugin.loadCab (cabFile.getFile()), "WAV import");
     plugin.setValue (drive, .73f);
+    plugin.setValue (warmOn, 1);
+    plugin.setValue (warmA, .26f);
+    plugin.setValue (warmB, .53f);
+    plugin.setValue (warmDepth, .78f);
     plugin.setValue (doubleOn, 1);
     plugin.setValue (spread, 1);
     const auto curve = plugin.engine.capture.readProfile().curve;
@@ -406,6 +516,9 @@ void checkState (AmpProcessor& plugin)
     require (cabFile.getFile().deleteFile(), "Could not remove test WAV");
     auto verify = [&]()
     {
+        require (plugin.params[warmOn]->getValue() == 1 && plugin.params[warmA]->getValue() == .26f
+                 && plugin.params[warmB]->getValue() == .53f && plugin.params[warmDepth]->getValue() == .78f,
+                 "WARM settings lost");
         require (plugin.cabName() == label, "Embedded WAV missing");
         require (plugin.engine.capture.readProfile().enabled && plugin.engine.capture.readProfile().curve == curve, "Tone lost");
         require (plugin.params[drive]->getValue() == .73f, "Parameter lost");
@@ -422,6 +535,7 @@ void checkState (AmpProcessor& plugin)
     require (! plugin.usingB() && plugin.switchSound (true), "Initial B recall");
     verify();
     plugin.setValue (drive, .24f);
+    plugin.setValue (warmOn, 0);
     plugin.setValue (doubleOn, 0);
     plugin.setValue (spread, 0);
     plugin.resetCab();
@@ -433,7 +547,7 @@ void checkState (AmpProcessor& plugin)
     auto restored = std::make_unique<AmpProcessor>();
     restored->setStateInformation (both.getData(), (int) both.getSize());
     require (restored->cabName() == label && restored->switchSound (true), "Restore two sounds");
-    require (restored->usingB() && restored->cabName().isEmpty() && ! restored->engine.capture.readProfile().enabled
+    require (restored->usingB() && restored->params[warmOn]->getValue() == 0 && restored->cabName().isEmpty() && ! restored->engine.capture.readProfile().enabled
              && restored->params[drive]->getValue() == .24f && restored->params[doubleOn]->getValue() == 0
              && restored->params[spread]->getValue() == 0, "B leaked or lost its settings");
     restored->copySound();
@@ -443,6 +557,11 @@ void checkState (AmpProcessor& plugin)
     require (restored->switchSound (true) && restored->params[drive]->getValue() == .64f, "Copy A to B");
     std::cout << "PASS A/B recall, independent cabinets, both copy directions and project restore\n";
     auto legacy = ValueTree::readFromData (state.getData(), state.getSize());
+    for (int i = warmOn; i < controlCount; ++i) legacy.removeProperty (controls[(size_t) i].id, nullptr);
+    MemoryOutputStream oldState;
+    legacy.writeToStream (oldState);
+    plugin.setStateInformation (oldState.getData(), (int) oldState.getDataSize());
+    require (plugin.params[warmOn]->getValue() == 0, "Old project inherited WARM");
     legacy.setProperty ("version", 1, nullptr);
     for (const float ms : { 0.f, 1.f, 8.f, 9.f, 12.f, 18.f, 19.f, 30.f })
     {
@@ -1173,7 +1292,7 @@ void checkSampleRateLevels (AmpProcessor& plugin)
 }
 
 void benchmark (int rate, int blockSize, int semitones, int channels = 2,
-                bool singleJack = false, bool doubling = false, bool sheep = false)
+                bool singleJack = false, bool doubling = false, bool sheep = false, bool saturate = false)
 {
     using Clock = std::chrono::steady_clock;
     if (singleJack) AudioProcessor::setTypeOfNextNewPlugin (AudioProcessor::wrapperType_Standalone);
@@ -1201,6 +1320,11 @@ void benchmark (int rate, int blockSize, int semitones, int channels = 2,
         plugin->setValue (mid, .60f);
         plugin->setValue (high, .61f);
         plugin->setValue (presence, .57f);
+    }
+    if (saturate)
+    {
+        plugin->setValue (warmOn, 1);
+        plugin->setValue (warmDepth, .85f);
     }
     if (semitones != 0)
     {
@@ -1248,7 +1372,7 @@ void benchmark (int rate, int blockSize, int semitones, int channels = 2,
     const double budget = 1.e6 * blockSize / rate;
     const auto late = timings.end() - std::upper_bound (timings.begin(), timings.end(), budget);
     std::cout << rate << " Hz, " << channels << "ch " << (singleJack ? "one jack " : "")
-              << (sheep ? String ("Sheep all FX") : semitones ? "parallel " + String (semitones) : doubling ? String ("Double + Tone") : String ("default"))
+              << (saturate ? String ("WARM 85%") : sheep ? String ("Sheep all FX") : semitones ? "parallel " + String (semitones) : doubling ? String ("Double + Tone") : String ("default"))
               << " / " << blockSize << " frames: average " << total / timings.size() << " us, p99 "
               << timings[timings.size() * 99 / 100] << " us, p99.9 " << timings[timings.size() * 999 / 1000]
               << " us, max " << timings.back()
@@ -2318,15 +2442,15 @@ void checkEditor()
     };
     auto checkView = [&] (const String& visible)
     {
-        for (const String& name : StringArray { "Spectrum", "EQ", "Match EQ" })
+        for (const String& name : StringArray { "Spectrum", "EQ", "Profiles" })
             require (findButton (*panel, name).getToggleState() == (name == visible), "Expected " + visible);
         require (plugin->engine.outputFeed.enabled.load() == (visible == "Spectrum"), "Wrong analyzer state");
     };
     checkView ("Spectrum");
     require (panel->findChildWithID ("cab_power")->getY() > panel->findChildWithID ("amp_drive")->getBottom()
-             && panel->findChildWithID ("hi_cut")->getBottom() < findButton (*panel, "MATCH").getY()
+             && panel->findChildWithID ("hi_cut")->getBottom() < findButton (*panel, "WARM").getY()
              && panel->findChildWithID ("low_dirt")->getBottom() < panel->findChildWithID ("input_gain")->getY(),
-             "CAB IR must sit between Drive and Match");
+             "CAB IR must sit between Drive and WARM");
     for (int width : { 832, 1280, 1920 })
     {
         editor->setSize (width, roundToInt (838.f * width / 1280.f));
@@ -2339,7 +2463,25 @@ void checkEditor()
                  && componentAt (389, 115) == &findButton (*panel, "Spectrum")
                  && componentAt (318, 380) == driveView, "Scaled Drive or graph hit region");
     }
-    verifyPage ("MATCH", 11);
+    verifyPage ("WARM", 12);
+    auto* band = panel->findChildWithID ("warm_display");
+    require (band && band->isVisible(), "Missing WARM graph");
+    for (int id : { warmA, warmB, warmDepth })
+    {
+        const float original = plugin->params[(size_t) id]->getValue();
+        const juce::Point<float> start (id == warmDepth ? band->getWidth() * .5f : 20 + original * (band->getWidth() - 40), 90);
+        const auto now = Time::getCurrentTime();
+        const MouseEvent down (Desktop::getInstance().getMainMouseSource(), start, ModifierKeys::leftButtonModifier,
+                               0, 0, 0, 0, 0, band, band, now, start, now, 1, false);
+        band->mouseDown (down);
+        band->mouseDrag (down.withNewPosition (start.translated (30, -30)));
+        band->mouseUp (down);
+        require (plugin->params[(size_t) id]->getValue() > original, "WARM graph drag failed");
+        plugin->setValue (id, original);
+    }
+    verifyPage ("Profiles", 11);
+    require (! band->isVisible(), "WARM graph overlapped profiles");
+    findButton (*panel, "Spectrum").onClick();
     checkView ("Spectrum");
     require (! plugin->editDI.load(), "Reference page not selected");
     TemporaryFile cab (".wav");
@@ -2349,6 +2491,12 @@ void checkEditor()
     drop.filesDropped ({ cab.getFile().getFullPathName() }, centre.x, centre.y);
     require (plugin->cabName() == cab.getFile().getFileNameWithoutExtension(), "CAB IR drop routed to reference");
     plugin->resetCab();
+    findButton (*panel, "WARM").onClick();
+    const auto warmDrop = editor->getLocalPoint (panel, band->getBounds().getCentre());
+    drop.filesDropped ({ cab.getFile().getFullPathName() }, warmDrop.x, warmDrop.y);
+    require (plugin->cabName().isEmpty(), "Drop on WARM replaced cabinet");
+    findButton (*panel, "Profiles").onClick();
+    findButton (*panel, "Spectrum").onClick();
     checkReference (*plugin, *editor);
     checked[referenceOn] = true;
     checkView ("Spectrum");
@@ -2356,8 +2504,8 @@ void checkEditor()
     verifyPage ("DI Profile", 11);
     checkView ("EQ");
     require (plugin->editDI.load(), "DI profile not selected");
-    findButton (*panel, "Match EQ").onClick();
-    checkView ("Match EQ");
+    findButton (*panel, "Profiles").onClick();
+    checkView ("Profiles");
     auto& learn = findButton (*panel, "Learn tone");
     auto& capture = plugin->engine.capture;
     ToneCurve custom {};
@@ -2385,9 +2533,9 @@ void checkEditor()
     require (! capture.readProfile().enabled, "Explicit clear did not remove the curve");
     std::cout << "PASS Learning cancel before playback and mid-take, silent take and explicit clear\n";
     verifyPage ("PITCH", 12);
-    checkView ("Match EQ");
+    checkView ("Profiles");
     verifyPage ("SHAPE", 13);
-    checkView ("Match EQ");
+    checkView ("Profiles");
     auto selectVoice = [&] (int mode)
     {
         auto* choices = panel->findChildWithID ("voice_mode");
@@ -2400,7 +2548,7 @@ void checkEditor()
     checkView ("Spectrum");
     require (! panel->findChildWithID ("amp_drive")->isVisible()
              && ! panel->findChildWithID ("cab_power")->isVisible()
-             && ! findButton (*panel, "Match EQ").isVisible()
+             && ! findButton (*panel, "Profiles").isVisible()
              && panel->findChildWithID ("sheep_nylon")->isVisible(), "Sheep layout");
     int previousY = -1;
     for (const auto& item : { std::pair { "COMP", compOn }, std::pair { "CHORUS", chorusOn },
@@ -2422,15 +2570,15 @@ void checkEditor()
     require (plugin->isSheep() && plugin->params[drive]->getValue() == .67f
              && plugin->params[nylon]->getValue() == controls[nylon].initial, "Reset crossed modes");
     selectVoice (0);
-    require (panel->findChildWithID ("low_dirt")->isVisible() && findButton (*panel, "Match EQ").isVisible(),
-             "Lost Worm page or Match EQ");
+    require (panel->findChildWithID ("low_dirt")->isVisible() && findButton (*panel, "Profiles").isVisible(),
+             "Lost Worm page or Profiles");
     checkView ("EQ");
     selectVoice (1);
     require (panel->findChildWithID ("chorus_mix")->isVisible(), "Lost Sheep page");
     selectVoice (0);
     for (size_t i = 0; i < checked.size(); ++i)
         require (i == bypass || checked[i], "Unreachable control " + String (controls[i].name));
-    std::cout << "PASS All 64 editor controls, mode switching, drags, toggles and resets\n";
+    std::cout << "PASS All 68 editor controls, mode switching, drags, toggles and resets\n";
     findButton (*panel, "Auto gain").onClick();
     feedTone (*plugin, 3, .125f, 110);
     MessageManager::getInstance()->runDispatchLoopUntil (100);
@@ -2491,7 +2639,7 @@ void learnPreset (const File& di, const File& destination, const File& reference
     if (preset != File()) require (app->openPreset (preset), "Could not open source preset");
     std::unique_ptr<AudioProcessorEditor> editor (app->createEditor());
     auto* panel = editor->getChildComponent (0);
-    findButton (*panel, "MATCH").onClick();
+    findButton (*panel, "Profiles").onClick();
     if (reference == File())
     {
         findButton (*panel, "DI Profile").onClick();
@@ -2556,10 +2704,15 @@ void panelPreview (const File& path, int argc, char** argv)
         }
         if (mode == "match" || mode == "di")
         {
-            findButton (panel, "MATCH").onClick();
-            findButton (panel, "Match EQ").onClick();
+            findButton (panel, "Profiles").onClick();
         }
         if (mode == "di") findButton (panel, "DI Profile").onClick();
+        if (mode == "warm")
+        {
+            app->setValue (warmOn, 1.f);
+            app->setValue (warmDepth, .65f);
+            findButton (panel, "WARM").onClick();
+        }
         if (mode == "pitch") findButton (panel, "PITCH").onClick();
     }
     if (argc >= 6)
@@ -2624,6 +2777,13 @@ int main (int argc, char** argv)
                     for (int shift : { 0, -5 }) benchmark (rate, frames, shift, 2, true);
             return 0;
         }
+        if (argc == 2 && juce::String (argv[1]) == "--warm-benchmark")
+        {
+            for (int rate : { 48000, 96000 })
+                for (bool enable : { false, true })
+                    benchmark (rate, 64, 0, 2, true, false, false, enable);
+            return 0;
+        }
         if (argc > 1 && juce::String (argv[1]) == "--benchmark")
         {
             for (int rate : { 48000, 96000 })
@@ -2641,13 +2801,14 @@ int main (int argc, char** argv)
         }
         checkSharedCalibration();
         auto plugin = std::make_unique<fjord::AmpProcessor>();
-        require (plugin->getParameters().size() == controlCount && controlCount == 65, "Missing host parameters");
+        require (plugin->getParameters().size() == controlCount && warmOn == 65 && controlCount == 69, "Missing host parameters");
         for (int order : { 8, 9, 10, 11, 12 }) checkRealFFT (order, 1 << order);
         for (int length : { 0, 64, 128, 129 }) checkRealFFT (9, length);
         checkAmpConvolution();
         checkAmpTailSchedule();
         checkStereoAmpSplit();
         checkAnalysis (*plugin);
+        checkWarmBand();
         checkState (*plugin);
         checkLocalPresets (*plugin);
         checkLatency (*plugin);

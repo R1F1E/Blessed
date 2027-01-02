@@ -1012,6 +1012,7 @@ int Engine::prepare (double sr, int channels, bool monitor, Timing mode)
     sheep.prepare (rate, channelCount);
     sheepMix.reset (rate, .022);
     doubler.prepare (rate);
+    warm.prepare (rate, channelCount, chunkSize);
     referenceMeter.prepare (rate);
     diMix.reset (rate, .012);
     referenceMix.reset (rate, .012);
@@ -1129,6 +1130,9 @@ void Engine::reset()
 
 void Engine::setFilters (const Settings& v, bool first)
 {
+    if (first || previous[warmOn] != v[warmOn] || previous[warmDepth] != v[warmDepth]
+        || previous[warmA] != v[warmA] || previous[warmB] != v[warmB])
+        warm.configure (v, first);
     const auto& bank = *calibration;
     const float target = bank.driveGain[(size_t) physical (drive, v[drive])];
     if (first) driveScale.setCurrentAndTargetValue (target);
@@ -1397,7 +1401,11 @@ void Engine::processChunk (Samples& io, int offset, int count, const Settings& v
     if (rawAtLimit) meters.rawInputAtLimit.store (true);
     if (inputVoices < channelCount)
         delayed.copyFrom (1, 0, delayed, 0, 0, count);
-    if (runWorm) processWorm (count, v);
+    if (runWorm)
+    {
+        processWorm (count, v);
+        warm.process (main, count);
+    }
     else measureInput (count);
     if (runSheep) sheep.process (nylonReturn, count, inputVoices);
 

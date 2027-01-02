@@ -511,7 +511,7 @@ void Sheep::configure (const Settings& v)
     if (changed (sheepDouble, body))
         doubler.configure (channels == 2 && v[sheepDouble] >= .5f, physical (sheepSpread, v[sheepSpread]), fresh);
     if (changed (compOn, verbOn)) compressor.set (rate, v, fresh);
-    if (changed (chorusOn, controlCount)) chorus.set (rate, v, fresh);
+    if (changed (chorusOn, warmOn)) chorus.set (rate, v, fresh);
     if (changed (verbOn, verbDecay) || changed (verbPreDelay, chorusOn))
         room.set (rate, v, fresh);
     if (fresh || v[verbDecay] != previous[verbDecay])

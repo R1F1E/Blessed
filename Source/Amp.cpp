@@ -71,7 +71,7 @@ AmpProcessor::AmpProcessor() : liveEnabled (standalone())
     for (int i = 0; i < controlCount; ++i)
     {
         const auto& spec = controls[(size_t) i];
-        ParameterID id { spec.id, 1 };
+        ParameterID id { spec.id, i >= warmOn ? 2 : 1 };
         RangedAudioParameter* parameter = nullptr;
         if (spec.unit == Unit::toggle)
             parameter = new AudioParameterBool (id, spec.name, spec.initial > .5f);
@@ -229,11 +229,12 @@ void AmpProcessor::restoreDefaults()
     const ScopedLock lock (stateLock);
     engine.inputAdjustment.state.store (InputAdjustment::idle);
     const bool sheep = isSheep();
-    for (int i = sheep ? modelOn : power; i < (sheep ? controlCount : voiceMode); ++i)
+    for (int i = sheep ? modelOn : power; i < (sheep ? warmOn : voiceMode); ++i)
         setValue (i, controls[(size_t) i].initial);
     presetLabel = "Default";
     if (! sheep)
     {
+        for (int i = warmOn; i < controlCount; ++i) setValue (i, controls[(size_t) i].initial);
         clearTone();
         clearReference();
         resetCab();
@@ -432,9 +433,9 @@ bool AmpProcessor::restore (const ValueTree& tree, bool notify)
     engine.reference.setProfile (ref);
     // Importing a legacy Worm preset must not overwrite Sheep. A full
     // project restore, however, must be deterministic on a reused instance.
-    const int end = notify && version < 3 ? modelOn : controlCount;
-    for (int i = 0; i < end; ++i)
+    for (int i = 0; i < controlCount; ++i)
     {
+        if (notify && version < 3 && i >= modelOn && i < warmOn) continue;
         const auto& spec = controls[(size_t) i];
         float value = version < 3 && i >= voiceMode ? spec.initial : (float) tree.getProperty (spec.id, spec.initial);
         value = std::isfinite (value) ? jlimit (0.f, 1.f, value) : spec.initial;
@@ -498,6 +499,7 @@ bool AmpProcessor::loadAfx (const ValueTree& tree, bool toneOnly)
     clearReference();
     for (int i = 0; i <= voiceMode; ++i)
         setValue (i, imported[(size_t) i]);
+    for (int i = warmOn; i < controlCount; ++i) setValue (i, imported[(size_t) i]);
     resetCab();
     if (importTone (source, engine.capture))
         profileLabel = "Preset";

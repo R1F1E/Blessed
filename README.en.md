@@ -25,7 +25,7 @@
     <td><a href="docs/SHEEP.png"><img src="docs/SHEEP.png" alt="SHEEP with NYLON at 80% and the EQ response visible"></a></td>
   </tr>
   <tr>
-    <td valign="top"><strong>DRIVE</strong> sets preamp saturation. LOW, MID and HIGH interact in the tone stack. PRESENCE responds to your picking dynamics. Load a cabinet IR or match the tonal balance of a recorded guitar.</td>
+    <td valign="top"><strong>DRIVE</strong> sets preamp saturation. LOW, MID and HIGH interact in the tone stack. PRESENCE responds to your picking dynamics. Use WARM to add saturation to a selected frequency band.</td>
     <td valign="top"><strong>NYLON</strong> blends your pickup with the string model. BODY shapes the resonance, SOFTEN rounds off the attack and BLEND adds the bridge signal. Finish with compression, chorus and reverb.</td>
   </tr>
 </table>
@@ -64,7 +64,9 @@ Loop a dry recording with both palm mutes and open chords. Select **A** and load
 
 On **Sheep - Bare**, drag the scale below **NYLON** from 0% (pickup) through 50% (equal blend) to 100% (model). On **SPLIT - Rhythm**, use the scale below **DRIVE** to change saturation. Hold **Shift** for finer adjustments.
 
-**SPECTRUM** follows the audio output. **EQ** shows the tone response even when you stop playing. In WORM, **MATCH EQ** isolates the correction for the reference guitar or the DI profile.
+**SPECTRUM** follows the audio output. **EQ** shows the tone response even when you stop playing. In WORM, **PROFILES** opens the reference guitar and DI corrections.
+
+Enable **WARM** with the square beside its name. Drag the two edges horizontally to choose a band, then drag the white dot vertically to set **DEPTH**. Start at 200 Hz–2 kHz and compare 40% with 70%. The saturation stage compensates for gain and leaves the original signal path in place. WARM defaults to off in older projects.
 
 Save the DAW session to keep both A and B. **SAVE** writes the active slot to a `.blessed` preset, including the WORM and SHEEP settings in that slot.
 
@@ -84,7 +86,7 @@ cd Blessed
 
 The script runs the processor tests and produces `Release/Blessed.exe`. The installable plug-in bundle is at `build/FjordAmp_artefacts/Release/VST3/Blessed.vst3`.
 
-Blessed exposes **65 host parameters**. In this development build, **Low Latency** is on by default in the standalone app and available per instance in the AU and VST3 footer. At 48 kHz, normal playing, downward shifts and THICKEN alone use **59 samples (1.23 ms)** of base delay. Upward shifts use **190 samples (3.96 ms)**. Turn it off for fixed compensation of **371 samples (7.73 ms)**. Shifted attacks depend on the interval and input. Hardware, driver buffers and the host add to monitoring latency.
+Blessed exposes **69 host parameters**. In this development build, **Low Latency** is on by default in the standalone app and available per instance in the AU and VST3 footer. At 48 kHz, normal playing, downward shifts and THICKEN alone use **59 samples (1.23 ms)** of base delay. Upward shifts use **190 samples (3.96 ms)**. Turn it off for fixed compensation of **371 samples (7.73 ms)**. Shifted attacks depend on the interval and input. Hardware, driver buffers and the host add to monitoring latency.
 
 Version 1.5.4 passed **pluginval at strictness level 10**. All 926 VST3 comparisons against version 1.5.3 produced sample-identical output across seven sample rates.
 

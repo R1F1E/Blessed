@@ -96,6 +96,13 @@ Path wordMark (const String& word)
             case 'C':
                 outline ({{6,0},{30,0},{30,7},{11,7},{9,9},{9,19},{11,21},{30,21},{30,28},{6,28},{0,22},{0,6}});
                 break;
+            case 'W':
+                outline ({{0,0},{8,0},{10,16},{13,6},{18,6},{21,16},{23,0},{31,0},{27,28},{19,28},{15,18},{12,28},{4,28}});
+                break;
+            case 'A':
+                outline ({{0,28},{9,0},{21,0},{30,28},{21,28},{20,23},{10,23},{9,28}});
+                outline ({{12,17},{15,7},{18,17}});
+                break;
             case 'M':
                 outline ({{0,0},{9,0},{15,10},{21,0},{30,0},{30,28},{22,28},{22,13},{15,24},{8,13},{8,28},{0,28}});
                 break;
@@ -140,7 +147,7 @@ class Print
 public:
     Print()
     {
-        for (auto word : { "BLESSED", "NYLON", "COMP", "REVERB", "CHORUS" })
+        for (auto word : { "BLESSED", "NYLON", "COMP", "REVERB", "CHORUS", "WARM" })
             marks.emplace (word, wordMark (word));
        #if JUCE_WINDOWS
         auto module = static_cast<HMODULE> (juce::Process::getCurrentModuleInstanceHandle());
@@ -492,7 +499,7 @@ private:
     {
         const float raw = (float) getValue();
         const auto text = display (id, raw);
-        if (text == "Off" || (! isCut() && id != pitchCut && id != frequency)) return text;
+        if (text == "Off" || (controls[(size_t) id].unit != Unit::hertz && id != frequency)) return text;
         const auto hz = physical (id, raw);
         return precise || hz < 1000 ? String (roundToInt (hz)) + " Hz" : text;
     }
@@ -928,6 +935,108 @@ public:
     Result status = Result::fail ("Could not start reference analysis");
 };
 
+// The edges stay attached to their automation lanes even when they cross.
+class WarmDisplay final : public Component
+{
+public:
+    explicit WarmDisplay (AmpProcessor& owner) : plugin (owner)
+    {
+        setComponentID ("warm_display");
+        setName ("Warm saturation band");
+        update();
+    }
+    ~WarmDisplay() override { finishDrag(); }
+
+    void update()
+    {
+        const std::array<float, 4> next { value (warmA), value (warmB), value (warmDepth), value (warmOn) };
+        if (next != values)
+        {
+            values = next;
+            repaint();
+        }
+    }
+
+    void paint (Graphics& g) override
+    {
+        const auto box = plot();
+        const auto colour = values[3] >= .5f ? palettes[0].accent : muted;
+        lettering (g, "BAND SATURATION", { 0, 0, 161, 24 }, 16, bone, true, .07f);
+        lettering (g, values[3] < .5f ? "BYPASS" : "WARM  /  4x", { getWidth() - 110, 0, 110, 24 }, 15, colour);
+        g.setColour (panelBlack);
+        g.fillRect (box);
+        g.setColour (line);
+        for (int i = 1; i < 4; ++i) g.drawHorizontalLine (roundToInt (box.getY() + box.getHeight() * i / 4), box.getX(), box.getRight());
+        for (int hz : { 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000 })
+        {
+            const int x = roundToInt (at (normalise (warmA, (float) hz)));
+            g.setColour (line);
+            g.drawVerticalLine (x, box.getY(), box.getBottom());
+            lettering (g, hz >= 1000 ? String (hz / 1000) + "k" : String (hz),
+                       { x - 20, getHeight() - 22, 40, 22 }, 14, pale);
+        }
+        const auto x1 = at (values[0]), x2 = at (values[1]);
+        const auto left = std::min (x1, x2), right = std::max (x1, x2);
+        const auto y = box.getBottom() - 7.f - values[2] * (box.getHeight() - 14.f);
+        g.setColour (colour.withAlpha (.10f));
+        g.fillRect (left, box.getY(), right - left, box.getHeight());
+        g.setGradientFill (ColourGradient (colour.withAlpha (.62f), left, y,
+                                           colour.withAlpha (.05f), left, box.getBottom(), false));
+        g.fillRect (left, y, right - left, box.getBottom() - y);
+        g.setColour (colour);
+        g.drawLine (left, y, right, y, 2.f);
+        for (auto x : { x1, x2 })
+        {
+            g.drawLine (x, box.getY(), x, box.getBottom(), 2.f);
+            g.fillRoundedRectangle (x - 4, box.getCentreY() - 12, 8, 24, 3);
+        }
+        g.setColour (bone);
+        g.fillEllipse ((left + right) * .5f - 5, y - 5, 10, 10);
+    }
+
+    void mouseMove (const MouseEvent& e) override
+    {
+        setMouseCursor (hit (e.position.x) == warmDepth ? MouseCursor::UpDownResizeCursor : MouseCursor::LeftRightResizeCursor);
+    }
+    void mouseDown (const MouseEvent& e) override
+    {
+        finishDrag();
+        drag = hit (e.position.x);
+        start = value (drag);
+        plugin.params[(size_t) drag]->beginChangeGesture();
+    }
+    void mouseDrag (const MouseEvent& e) override
+    {
+        if (drag < 0) return;
+        const auto change = drag == warmDepth ? -e.getDistanceFromDragStartY() / (plot().getHeight() - 14.f)
+                                              : e.getDistanceFromDragStartX() / plot().getWidth();
+        plugin.params[(size_t) drag]->setValueNotifyingHost (jlimit (0.f, 1.f, start + change));
+        update();
+    }
+    void mouseUp (const MouseEvent&) override { finishDrag(); }
+
+private:
+    float value (int id) const { return plugin.params[(size_t) id]->getValue(); }
+    Rectangle<float> plot() const { return getLocalBounds().toFloat().reduced (20, 28); }
+    float at (float t) const { return plot().getX() + t * plot().getWidth(); }
+    int hit (float x) const
+    {
+        const auto a = std::abs (x - at (value (warmA))), b = std::abs (x - at (value (warmB)));
+        const auto radius = std::min (10.f, .3f * std::abs (at (value (warmA)) - at (value (warmB))));
+        if (std::min (a, b) <= std::max (3.f, radius)) return a <= b ? warmA : warmB;
+        return warmDepth;
+    }
+    void finishDrag()
+    {
+        if (drag >= 0) plugin.params[(size_t) drag]->endChangeGesture();
+        drag = -1;
+    }
+    AmpProcessor& plugin;
+    std::array<float, 4> values {};
+    int drag = -1;
+    float start = 0;
+};
+
 class Panel final : public Component, private Timer
 {
     using Graph = OutputSpectrum::View;
@@ -941,7 +1050,7 @@ class Panel final : public Component, private Timer
         const char* labels[5];
     };
     static constexpr ModuleRow rows[] {
-        { "MATCH", matchOn, nullptr, {} },
+        { "WARM", warmOn, nullptr, {} },
         { "SHAPE", shapeOn, nullptr, {} },
         { "PITCH", pitchOn, nullptr, {} },
         { "COMP", compOn, "REDUCTION", { "THRESHOLD", "RATIO", "ATTACK", "RELEASE", "MAKEUP" } },
@@ -1024,9 +1133,13 @@ public:
         addAndMakeVisible (outputSpectrum);
         graphs[Graph::spectrum] = addKey ("Spectrum", Key::graph, { 348, 102, 114, 29 }, [this] { selectGraph (Graph::spectrum); });
         graphs[Graph::eq] = addKey ("EQ", Key::graph, { 462, 102, 55, 29 }, [this] { selectGraph (Graph::eq); });
-        graphs[Graph::match] = addKey ("Match EQ", Key::graph, { 517, 102, 93, 29 }, [this] { selectGraph (Graph::match); });
+        graphs[Graph::match] = addKey ("Profiles", Key::graph, { 517, 102, 93, 29 }, [this]
+        {
+            showPage (profilePage);
+            selectGraph (Graph::match);
+        });
         graphs[Graph::spectrum]->setTooltip ("Live output spectrum   |   20 Hz - 16 kHz, 60 dB range, 1.5 dB/oct display tilt");
-        graphs[Graph::match]->setTooltip ("The active correction on the selected Reference or DI tab");
+        graphs[Graph::match]->setTooltip ("Edit Reference or DI correction and view its EQ curve");
         selectGraph (Graph::spectrum);
 
         activeGroup = &sections[0];
@@ -1042,8 +1155,17 @@ public:
         addDial (bridge, "BLEND", { 866, cabY, 399, 60 })->setTooltip ("Blend in a brighter, piezo-like bridge signal");
 
         activeGroup = &pages[0];
-        refTab = addKey ("Reference", Key::tuner, { 266, moduleTop + 18, 187, 41 }, [this] { editProfile (false); });
-        diTab = addKey ("DI Profile", Key::tuner, { 456, moduleTop + 18, 158, 41 }, [this] { editProfile (true); });
+        band.setBounds (254, moduleTop + 15, 483, 189);
+        addAndMakeVisible (band);
+        activeGroup->add (&band);
+        addDial (warmA, "EDGE A", { 780, moduleTop + 20, 482, 55 });
+        addDial (warmB, "EDGE B", { 780, moduleTop + 81, 482, 55 });
+        addDial (warmDepth, "DEPTH", { 780, moduleTop + 142, 482, 55 })
+            ->setTooltip ("Drive the selected band with automatic compensation");
+        activeGroup = &pages[profilePage];
+        addSwitch (matchOn, "EQ", Key::toggle, { 262, moduleTop + 18, 74, 41 });
+        refTab = addKey ("Reference", Key::tuner, { 340, moduleTop + 18, 143, 41 }, [this] { editProfile (false); });
+        diTab = addKey ("DI Profile", Key::tuner, { 486, moduleTop + 18, 135, 41 }, [this] { editProfile (true); });
         addKey ("Clear", Key::action, { 637, moduleTop + 18, 91, 41 }, [this]
         {
             if (plugin.editDI.load()) plugin.clearTone();
@@ -1160,19 +1282,26 @@ public:
             advise ("Select WORM to load cabinet files or Match profiles");
             return;
         }
-        const bool overMatch = tabs[0]->getBounds().contains (drop)
-                            || (tabs[0]->selected && moduleBody.contains (drop));
-        if (overMatch && f.hasFileExtension ("wav;aiff;aif;flac"))
+        const bool audio = f.hasFileExtension ("wav;aiff;aif;flac");
+        const bool overProfiles = graphs[Graph::match]->getBounds().contains (drop)
+                               || (profilesVisible() && moduleBody.contains (drop));
+        if (audio && overProfiles)
         {
-            if (! tabs[0]->selected) showPage (0);
+            if (! profilesVisible()) showPage (profilePage);
             editProfile (false);
             loadReference (f);
+            return;
+        }
+        // A drop on the former MATCH slot must not replace the current IR.
+        if (audio && (tabs[0]->getBounds().contains (drop) || (tabs[0]->selected && moduleBody.contains (drop))))
+        {
+            advise ("Drop a reference on PROFILES or a cabinet impulse on CAB IR");
             return;
         }
         bool ok = false;
         if (f.hasFileExtension ("odtp"))
             ok = plugin.loadTone (f);
-        else if (f.hasFileExtension ("wav;aiff;aif;flac"))
+        else if (audio)
             ok = plugin.loadCab (f);
         else
             ok = plugin.openPreset (f);
@@ -1220,7 +1349,7 @@ public:
         g.fillRect (752, moduleTop + 22, 1, 175);
         g.fillRect (0, moduleTop + moduleHeight - 1, panelWidth, 1);
         if (showingSheep) drawEffectDisplay (g);
-        if (tabs[0]->selected && plugin.editDI.load())
+        if (profilesVisible() && plugin.editDI.load())
             lettering (g, "PRE AMP   /   DI NORMALISATION", { 780, moduleTop + 18, 462, 41 }, 15, pale);
         g.setColour (line);
         for (int x : { 333, 800 }) g.fillRect (x, 747, 1, 44);
@@ -1251,6 +1380,9 @@ private:
         notifyStateChange();
     }
 
+    static constexpr int profilePage = 6;
+    bool profilesVisible() const { return ! showingSheep && lastPage[0] == profilePage; }
+
     void showPage (int selected)
     {
         lastPage[showingSheep ? 1 : 0] = selected;
@@ -1259,6 +1391,8 @@ private:
             tabs[i]->selected = pageSwitches[i]->selected = i == selected;
             for (auto* item : pages[i]) item->setVisible (i == selected);
         }
+        for (auto* item : pages[profilePage]) item->setVisible (profilesVisible());
+        if (selected == 0 && graphs[Graph::match]->getToggleState()) selectGraph (Graph::spectrum);
         displayProfile();
         if (showingSheep) updateEffectDisplay();
         adviceTicks = 0;
@@ -1286,8 +1420,8 @@ private:
         const bool di = plugin.editDI.load();
         refTab->setToggleState (! di, dontSendNotification);
         diTab->setToggleState (di, dontSendNotification);
-        for (auto* item : referencePage) item->setVisible (tabs[0]->selected && ! di);
-        for (auto* item : diPage) item->setVisible (tabs[0]->selected && di);
+        for (auto* item : referencePage) item->setVisible (profilesVisible() && ! di);
+        for (auto* item : diPage) item->setVisible (profilesVisible() && di);
         repaint (moduleBody);
     }
 
@@ -1444,7 +1578,7 @@ private:
         graphs[Graph::spectrum]->setBounds (348, 102, sheep ? 146 : 114, 29);
         graphs[Graph::eq]->setBounds (sheep ? 494 : 462, 102, sheep ? 116 : 55, 29);
         graphs[Graph::eq]->setTooltip (sheep ? "Small-signal response of the nylon model, bridge and Tone"
-                                            : "Small-signal Tone relative to noon, plus Match and the two output cuts");
+                                            : "Small-signal Tone relative to noon, plus profile EQ and the two output cuts");
         showPage (lastPage[index]);
         updateModeControls();
         outputSpectrum.update();
@@ -1585,8 +1719,8 @@ private:
         if (graphs[Graph::spectrum]->isMouseOver()) return "SPECTRUM   |   Output and recent history   |   20 Hz - 16 kHz, 60 dB range, 1.5 dB/oct display tilt";
         if (graphs[Graph::eq]->isMouseOver())
             return showingSheep ? "EQ   |   Small-signal response of the soundboard, bridge and Tone"
-                                : "EQ   |   Small-signal Tone relative to 5.0, Match and output cuts";
-        if (graphs[Graph::match]->isMouseOver()) return "MATCH EQ   |   Applied correction for the selected Reference or DI profile";
+                                : "EQ   |   Small-signal Tone relative to 5.0, profile EQ and output cuts";
+        if (graphs[Graph::match]->isMouseOver()) return "PROFILES   |   Edit Reference or DI correction";
         if (over (doubleOn) || over (spread) || over (sheepDouble) || over (sheepSpread))
         {
             if (! plugin.hasStereoOutput()) return "DOUBLE   |   Select a stereo output to enable doubling";
@@ -1630,8 +1764,14 @@ private:
         const bool octave = value (thicken) > 0;
         if (tabs[0]->selected)
         {
+            if (value (warmOn) == 0) return "WARM OFF   |   Click the square next to WARM to enable saturation";
+            if (std::abs (value (warmA) - value (warmB)) < .01f) return "WARM   |   Separate the two edges to select a band";
+            return "WARM   |   Drag edges left/right for frequency, centre up/down for depth";
+        }
+        if (profilesVisible())
+        {
             if (reader) return "Analysing reference guitar   |   Click the file name to cancel";
-            if (value (matchOn) == 0) return "MATCH OFF   |   Click the square beside MATCH to enable it";
+            if (value (matchOn) == 0) return "PROFILES OFF   |   Click EQ beside Reference to enable correction";
             if (! plugin.editDI.load())
             {
                 const auto ref = plugin.engine.reference.readProfile();
@@ -1692,6 +1832,7 @@ private:
                        "Reference matched   |   Click BEFORE and AFTER to compare");
         if (hidden) return;
         outputSpectrum.update();
+        if (band.isVisible()) band.update();
         const auto rate = plugin.engine.outputFeed.sampleRate.load();
         const auto delay = plugin.engine.monitoringLatency();
         if ((rate != displayRate || delay != displayLatency) && rate > 0)
@@ -2054,12 +2195,13 @@ private:
     Palette palette = palettes.front();
     std::array<Component*, controlCount> parameterViews {};
     Key *tabs[6] {}, *pageSwitches[6] {};
-    int lastPage[2] { 1, 5 };
+    WarmDisplay band { plugin };
+    int lastPage[2] { 0, 5 };
     std::array<float, 7> displayValues {};
     bool showingSheep = false, modeInitialised = false;
     Key *graphs[3] {}, *refTab {}, *diTab {}, *refFile {}, *refLearn {};
     OptionStrip* refCompare {};
-    Array<Component*> sections[2], pages[6], referencePage, diPage;
+    Array<Component*> sections[2], pages[profilePage + 1], referencePage, diPage;
     Array<Component*>* activeGroup = nullptr;
     Dial* detector {};
     const String idleText = "SCROLL   /   STEP       SHIFT   /   FINE       DOUBLE CLICK   /   RESET       RIGHT CLICK   /   TYPE";

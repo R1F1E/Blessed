@@ -17,6 +17,7 @@ enum Control
     compOn, compThreshold, compRatio, compAttack, compRelease, compMakeup,
     verbOn, verbMix, verbDecay, verbPreDelay, verbTone, verbWidth,
     chorusOn, chorusMix, chorusRate, chorusDepth, chorusDelay, chorusWidth,
+    warmOn, warmA, warmB, warmDepth,
     controlCount
 };
 using Settings = std::array<float, controlCount>;
@@ -109,7 +110,13 @@ constexpr std::array<ControlInfo, controlCount> controls {{
     { "chorus_rate", "Chorus Rate", .14f, Unit::scaled, .10f, 2.60f, .01f, 2, " Hz" },
     { "chorus_depth", "Chorus Depth", .42f, Unit::percent },
     { "chorus_delay", "Chorus Delay", .40f, Unit::scaled, 8, 28, .1f, 1, " ms" },
-    { "chorus_width", "Chorus Width", .82f, Unit::percent }
+    { "chorus_width", "Chorus Width", .82f, Unit::percent },
+
+    // Append WORM controls so existing host indices and automation stay intact.
+    { "warm_on", "Warm Saturation", 0, Unit::toggle },
+    { "warm_a", "Warm Edge A", .33333334f, Unit::hertz },
+    { "warm_b", "Warm Edge B", .6666667f, Unit::hertz },
+    { "warm_depth", "Warm Depth", .40f, Unit::percent }
 }};
 
 constexpr float gateCurve = 0.4594316f;

@@ -406,7 +406,7 @@ private:
             if (values[loCut] > .000001f || values[hiCut] < .999999f) stages.add ("CUTS");
             caption = stages.isEmpty() ? "FLAT" : stages.joinIntoString ("  +  ");
         }
-        else if (values[matchOn] < .5f) caption = "MATCH OFF";
+        else if (values[matchOn] < .5f) caption = "PROFILES OFF";
         else if (showDI) caption = input.enabled ? "DI  /  PRE AMP" : "NO DI PROFILE";
         else if (! output.hasTarget) caption = "LOAD REFERENCE";
         else if (! output.enabled) caption = "CAPTURE YOUR AMP";
